@@ -63,7 +63,7 @@
 <div id="app">
   <aside id="panel">
     <h1>BoothForge <span style="color:var(--muted);font-weight:400">POC</span></h1>
-    <div class="sub">3D exhibition booth configurator · <b>v1.7</b></div>
+    <div class="sub">3D exhibition booth configurator · <b>v1.8</b></div>
 
     <h2>1 · Stand</h2>
     <label>Width (m)<select id="w"></select></label>
@@ -159,6 +159,9 @@
       </select>
     </label>
     <label class="row" style="margin-top:6px;gap:6px;align-items:center"><input type="checkbox" id="hdFrame" checked> Auto-frame the stand (uncheck to keep your exact camera, e.g. Visitor view)</label>
+    <div class="row" style="margin-top:6px">
+      <button id="aiPrompt" title="Prompt for ChatGPT / image AI: turns your render into a photo-realistic image without changing the design">🤖 AI photo prompt (for ChatGPT)</button>
+    </div>
     <div class="row" style="margin-top:6px">
       <button id="glb">⬇ Export 3D model (GLB)</button>
     </div>
@@ -1466,6 +1469,98 @@ async function renderHD(){
   showRender(url, `booth-HD-${W}px-${style}.png`, note);
 }
 $('hd').onclick = renderHD;
+
+// ---------- פרומפט לשלב "צילום AI" (ChatGPT וכו׳): נבנה מתוך העיצוב עצמו ----------
+const COLOR_NAMES = [['#ffffff','white'],['#f2f2f0','off-white'],['#e8e2d6','warm white'],['#d3d1cc','light grey'],['#a9abaf','mid grey'],['#8a8f98','grey'],
+  ['#5d626b','graphite grey'],['#333333','charcoal'],['#1f1f1f','black'],['#0a0a0a','black'],['#d8c7a8','beige'],['#e2c49a','light oak'],['#b98c5e','oak'],
+  ['#6b4f36','dark walnut'],['#1f5eff','royal blue'],['#26406b','navy blue'],['#3fa9f5','sky blue'],['#d62828','red'],['#7d2626','burgundy'],['#f77f00','orange'],
+  ['#fcbf49','yellow'],['#2a9d4f','green'],['#1b4332','dark green'],['#7b2cbf','purple'],['#e85d9a','pink'],['#00a6a6','teal']];
+function colorName(hex){
+  if (!hex) return ''; const c=new THREE.Color(hex); let best='', bd=Infinity;
+  for (const [h,n] of COLOR_NAMES){ const o=new THREE.Color(h), d=(c.r-o.r)**2+(c.g-o.g)**2+(c.b-o.b)**2; if (d<bd){ bd=d; best=n; } }
+  return best;
+}
+const FLOOR_TEXT = { concrete:'light-grey polished concrete raised floor', carpetLight:'light-grey exhibition carpet', carpetGrey:'graphite-grey exhibition carpet',
+  carpetBlue:'navy-blue exhibition carpet', carpetRed:'red exhibition carpet', wood:'oak wooden raised floor', white:'glossy white raised floor' };
+const LIGHT_TEXT = { arm:'black arm spotlights mounted on top of the walls', flood:'slim LED floodlights mounted on top of the walls', track:'black track lighting with spot heads' };
+function itemText(it){
+  const f = colorName(finishOf(it)), acc = colorName(state.accent), custom = !!it.finish;
+  switch (it.kind){
+    case 'counter':  return `reception counter with a ${f} body, black top and a ${it.graphic ? 'printed graphic' : acc} front panel`;
+    case 'table':    return 'white round high bistro table with two dark wooden round bar stools';
+    case 'tv':       return `55-inch display screen on a ${f} floor stand${it.graphic ? ' showing the supplied screen content' : ` with a plain ${acc} screen`}`;
+    case 'shelf':    return `${f} product display shelf with four shelves and boxed products`;
+    case 'sofa':     return custom ? `${f} upholstered lounge sofa` : 'dark leather lounge sofa';
+    case 'plant':    return custom ? `green leafy plant in a ${f} pot` : 'green leafy plant in a terracotta pot';
+    case 'banner':   return `roll-up banner${it.graphic ? ' with the supplied print' : ''}`;
+    case 'storage':  return `closed ${f} storage room (1 × 1 m) with a door`;
+    case 'brochure': return `${f} metal brochure stand`;
+    case 'bartable': return `${f} round high bar table`;
+    case 'meeting':  return `${f} meeting table with four modern leather chairs`;
+    case 'showcase': return `glass showcase on a ${f} plinth with a product inside`;
+    case 'totem':    return `${f} digital totem screen`;
+    case 'armchair': return custom ? `armchair with a natural wooden frame and ${f} upholstery` : 'armchair with a natural wooden frame and black leather cushions';
+    case 'coffeetable': return 'modern rectangular coffee table';
+    case 'cafeset':  return `${f} round café table with four light-oak chairs`;
+    case 'tubchair': return `${f} fabric lounge tub chair on short oak legs`;
+    case 'pouf':     return `${f} round fabric pouf`;
+    case 'planter':  return `tall ${f} cylindrical planter with green plants`;
+    case 'planterbox': return `${f} wooden planter box with three green plants`;
+    default:         return CATALOG[it.kind]?.name || it.kind;
+  }
+}
+// מיקום מילולי בתוך הביתן (חזית = צד המעבר)
+function whereText(it){
+  const fx = it.x / (state.w/2), fz = it.z / (state.d/2);
+  const lr = fx < -.33 ? 'left' : fx > .33 ? 'right' : 'centre', fb = fz < -.33 ? 'back' : fz > .33 ? 'front' : 'middle';
+  return lr === 'centre' && fb === 'middle' ? 'in the centre' : `${fb}-${lr}`;
+}
+function aiPrompt(){
+  const s = state, walls = wallsFor(s.type);
+  const wallDesc = { inline:'U-shaped stand with back and both side walls (one open side)', corner:'L-shaped corner stand with a back wall and a left side wall (two open sides)',
+    peninsula:'peninsula stand with only a back wall (three open sides)', island:'island stand with no walls (open on all four sides)' }[s.type];
+  let nLights=0; boothGroup.traverse(o=>{ if (o.isSpotLight || o.isPointLight) nLights++; });
+  const gfx = Object.keys(s.graphics||{}).map(k => WALL_LABEL[k] || k);
+  const lines = [];
+  lines.push('Transform the attached 3D exhibition booth rendering into an ultra-photorealistic architectural photograph, suitable for a premium client presentation.', '');
+  lines.push('STRICT DESIGN PRESERVATION:', '');
+  lines.push('Use the attached image as the absolute architectural and visual blueprint. Reproduce the booth exactly as shown, without any creative interpretation, redesign or modifications.', '');
+  lines.push('Preserve all existing elements with complete accuracy:', '');
+  lines.push(`* Booth size ${s.w} × ${s.d} m, wall height ${s.h} m: ${wallDesc}. Exact proportions.`);
+  lines.push('* Identical camera angle, perspective and composition.');
+  if (walls.length) lines.push(`* ${colorName(s.wallColor)} walls${gfx.length ? `, with the printed graphics exactly as shown on: ${gfx.join(', ')}` : ' (plain, no graphics)'}. Do not add, change or invent any graphics, patterns or text.`);
+  if (walls.length) lines.push(`* ${colorName(s.accent)} header band with the text "${s.headerText}" exactly as written${s.logo ? ', plus the logo exactly as shown' : ''}. No other text anywhere.`);
+  if (s.lightStyle !== 'none' && nLights) lines.push(`* All ${nLights} ${LIGHT_TEXT[s.lightStyle] || 'light fixtures'}, with their exact positions and angles.`);
+  for (const it of s.items) lines.push(`* ${itemText(it)} (${whereText(it)}).`);
+  lines.push(`* ${FLOOR_TEXT[s.floor] || 'flooring as shown'}.`);
+  lines.push('* Exact furniture positions, sizes, orientations and spacing.', '');
+  lines.push('PHOTOREALISTIC ENHANCEMENT:', '');
+  lines.push('Make the booth appear physically constructed inside a premium international exhibition hall. Introduce realistic material textures, natural wood grain, authentic leather and fabric surfaces, subtle reflections, fine surface details and physically accurate lighting.', '');
+  lines.push(`Create natural contact shadows, realistic depth, soft ambient exhibition lighting${nLights ? ' and warm illumination from the existing spotlights' : ''}.`, '');
+  lines.push('The surrounding exhibition environment should be subtle, neutral and softly out of focus, so the booth remains the primary subject.', '');
+  lines.push('Photographed with a professional full-frame architectural camera: realistic exposure, exceptional clarity, accurate colour reproduction, natural dynamic range, premium commercial photography quality.', '');
+  lines.push('OUTPUT REQUIREMENTS:', '');
+  lines.push('* Ultra-photorealistic, landscape 16:9.', '* Professional architectural photography, client-presentation quality.', '* No people.',
+    '* No additional furniture, plants or decorative elements.', '* No changes to the design, geometry, colours, graphics, text or branding.',
+    '* No artistic interpretation. No CGI, plastic or artificial rendering appearance.', '');
+  lines.push('The final image must look like a genuine professional photograph of the exact same booth after physical construction. Change only the realism. Do not change the design.');
+  return lines.map(l => l.replace(/^\* (\S)/, (m, c) => '* ' + c.toUpperCase())).join('\n');
+}
+function showAiPrompt(){
+  const o = overlayEl(), text = aiPrompt();
+  o.innerHTML = '<div style="font-size:18px;font-weight:600">🤖 AI photo prompt</div>'+
+    '<div style="color:#ccd;max-width:640px;line-height:1.5">1. Click <b>✨ Render image</b> and download the PNG.&nbsp; 2. Open ChatGPT (or another image AI), attach the PNG.&nbsp; 3. Paste this prompt.<br>'+
+    '<span style="color:#f5c26b">AI may still change details – check graphics &amp; text before sending, and label it “Artist’s impression”.</span></div>'+
+    '<textarea id="aiText" readonly style="width:min(720px,90vw);height:min(52vh,460px);font:12px/1.45 ui-monospace,Consolas,monospace;background:#11141a;color:#dde;border:1px solid #333a48;border-radius:6px;padding:10px;text-align:left"></textarea>'+
+    '<div style="display:flex;gap:8px"><button id="aiCopy" class="primary">📋 Copy prompt</button><button id="aiClose">Close</button></div>';
+  const ta = o.querySelector('#aiText'); ta.value = text;
+  o.querySelector('#aiClose').onclick = () => o.remove();
+  o.querySelector('#aiCopy').onclick = async e => {
+    try { await navigator.clipboard.writeText(text); } catch { ta.select(); document.execCommand('copy'); }
+    e.target.textContent = '✓ Copied'; setTimeout(() => e.target.textContent = '📋 Copy prompt', 1800);
+  };
+}
+$('aiPrompt').onclick = showAiPrompt;
 
 // ---------- ייצוא מודל תלת-ממדי (GLB) ----------
 async function exportGLB(){
