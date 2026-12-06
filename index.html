@@ -71,7 +71,7 @@
 <div id="app">
   <aside id="panel">
     <h1>BoothForge <span style="color:var(--muted);font-weight:400">POC</span></h1>
-    <div class="sub">3D exhibition booth configurator · <b>v1.11</b></div>
+    <div class="sub">3D exhibition booth configurator · <b>v1.12</b></div>
 
     <h2>1 · Stand</h2>
     <label>Width (m)<select id="w"></select></label>
@@ -89,7 +89,7 @@
 
     <h2>2 · Branding &amp; look</h2>
     <label>Header text<input id="headerText" type="text" maxlength="28" /></label>
-    <label>Logo <input id="logo" type="file" accept="image/*" style="width:150px;font-size:11px" /></label>
+    <label>Logo <input id="logo" type="file" accept="image/*" style="width:150px;font-size:11px" /> <button id="logoDel" type="button" title="Remove logo" aria-label="Remove logo" style="padding:2px 8px;font-size:12px;white-space:nowrap" hidden>✕</button></label>
     <label>Wall color<input id="wallColor" type="color" /></label>
     <label>Brand color<input id="accent" type="color" /></label>
     <label>Flooring
@@ -334,23 +334,23 @@ function cyl(rt,rb,h,m,x=0,y=0,z=0,seg=24){
 }
 function clearGroup(g){ while(g.children.length){ const c=g.children.pop(); c.traverse(o=>{ o.geometry?.dispose(); }); } }
 
-// Canvas texture for branded wall / signs
-function brandTexture(pxW, pxH, { band=true } = {}){
+// פס הכותרת (Fascia): מוצג כשיש טקסט כותרת או לוגו; בלי שניהם – הגרפיקה יכולה למלא את כל הקיר
+const BAND_FRAC = 0.2;
+const bandFrac = () => (state.headerText.trim() || logoImg) ? BAND_FRAC : 0;
+// טקסטורת הפס: לוגו + טקסט, ממורכזים יחד על צבע המותג
+function bandTexture(pxW, pxH){
   const cv = document.createElement('canvas'); cv.width = pxW; cv.height = pxH;
   const g = cv.getContext('2d');
-  g.fillStyle = state.wallColor; g.fillRect(0,0,pxW,pxH);
-  const bandH = band ? pxH*0.2 : pxH;
-  g.fillStyle = state.accent; g.fillRect(0,0,pxW,bandH);
-  g.fillStyle = '#ffffff'; g.textAlign='center'; g.textBaseline='middle';
-  let fs = bandH*0.5; g.font = `800 ${fs}px system-ui, Heebo, sans-serif`;
-  while (g.measureText(state.headerText).width > pxW*0.9 && fs > 10){ fs -= 4; g.font = `800 ${fs}px system-ui, Heebo, sans-serif`; }
-  g.fillText(state.headerText, pxW/2, bandH/2);
-  if (band && logoImg){
-    const boxW = pxW*0.5, boxH = (pxH-bandH)*0.55;
-    const s = Math.min(boxW/logoImg.width, boxH/logoImg.height);
-    const lw = logoImg.width*s, lh = logoImg.height*s;
-    g.drawImage(logoImg, (pxW-lw)/2, bandH + (pxH-bandH)*0.18, lw, lh);
-  }
+  g.fillStyle = state.accent; g.fillRect(0,0,pxW,pxH);
+  const text = state.headerText.trim();
+  let lw = 0, lh = 0;
+  if (logoImg){ lh = pxH*0.72; lw = logoImg.width * lh / logoImg.height; if (lw > pxW*0.4){ lw = pxW*0.4; lh = logoImg.height * lw / logoImg.width; } }
+  const gap = logoImg && text ? pxH*0.25 : 0;
+  let fs = pxH*0.5; const font = () => `800 ${fs}px system-ui, Heebo, sans-serif`; g.font = font();
+  while (text && lw + gap + g.measureText(text).width > pxW*0.92 && fs > 10){ fs -= 4; g.font = font(); }
+  const tw = text ? g.measureText(text).width : 0, x0 = (pxW - (lw + gap + tw)) / 2;
+  if (logoImg) g.drawImage(logoImg, x0, (pxH-lh)/2, lw, lh);
+  if (text){ g.fillStyle = '#ffffff'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(text, x0 + lw + gap, pxH/2); }
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 
@@ -374,10 +374,17 @@ function buildBooth(){
   const walls = wallsFor(state.type);
   if (walls.includes('back')){
     const back = box(w, h, T, wallMat, 0, 0, -d/2 + T/2); boothGroup.add(back);
-    // תמונה מותאמת אישית (Adobe Express / העלאה) גוברת על הגרפיקה האוטומטית
-    const map = graphicImgs.back ? imgTexture(graphicImgs.back, w/h) : brandTexture(1024*w/3, 1024*h/3);
-    const gfx = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map, roughness:.8 }));
-    gfx.position.set(0, h/2, -d/2 + T + 0.002); gfx.receiveShadow = true; boothGroup.add(gfx);
+    // פס כותרת (טקסט + לוגו) למעלה; גרפיקה מותאמת (Adobe Express / העלאה) ממלאת את הקיר שמתחתיו
+    const bandH = h * bandFrac(), z = -d/2 + T + 0.002;
+    if (bandH){
+      const band = new THREE.Mesh(new THREE.PlaneGeometry(w, bandH), new THREE.MeshStandardMaterial({ map:bandTexture(Math.round(1024*w/3), Math.round(1024*bandH/3)), roughness:.8 }));
+      band.position.set(0, h - bandH/2, z + 0.001); band.receiveShadow = true; boothGroup.add(band);
+    }
+    if (graphicImgs.back){
+      const gh = h - bandH;
+      const gfx = new THREE.Mesh(new THREE.PlaneGeometry(w, gh), new THREE.MeshStandardMaterial({ map:imgTexture(graphicImgs.back, w/gh), roughness:.8 }));
+      gfx.position.set(0, gh/2, z); gfx.receiveShadow = true; boothGroup.add(gfx);
+    }
   }
   if (walls.includes('left'))  boothGroup.add(box(T, h, d, wallMat, -w/2 + T/2, 0, 0));
   if (walls.includes('right')) boothGroup.add(box(T, h, d, wallMat,  w/2 - T/2, 0, 0));
@@ -390,7 +397,7 @@ function buildBooth(){
   // Island / peninsula: hanging brand sign over the stand
   if (state.type === 'island' || state.type === 'peninsula'){
     const size = Math.min(w, d) * 0.5;
-    const tex = brandTexture(1024, 256, { band:false });
+    const tex = bandTexture(1024, 256);
     const signMats = [tex,tex,null,null,tex,tex].map(t => t ? new THREE.MeshStandardMaterial({ map:t }) : mat(state.accent));
     const sign = new THREE.Mesh(new THREE.BoxGeometry(size, size/4, size), signMats);
     sign.position.set(0, h + 1.2, 0); sign.castShadow = true; boothGroup.add(sign);
@@ -508,7 +515,8 @@ function buildLights(){
 // ---------- Wall graphics (upload or Adobe Express) ----------
 const WALL_LABEL = { back:'Back wall', left:'Left wall', right:'Right wall' };
 const graphicImgs = {};
-const wallSize = id => id==='back' ? [state.w, state.h] : [state.d, state.h];
+// שטח הגרפיקה בקיר האחורי = מתחת לפס הכותרת
+const wallSize = id => id==='back' ? [state.w, +(state.h * (1 - bandFrac())).toFixed(2)] : [state.d, state.h];
 // cover-fit: ממלא את הקיר וחותך את העודף במרכז, בלי מתיחה
 function imgTexture(img, wallAspect){
   const t = new THREE.Texture(img); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
@@ -545,7 +553,7 @@ function renderGraphicsUI(){
   el.innerHTML = walls.map(id => {
     const [ww, hh] = wallSize(id);
     return `<div class="gfx"><b>${WALL_LABEL[id]}</b> <span class="meta">${ww*1000} × ${hh*1000} mm</span>
-      <div class="meta">${graphicImgs[id] ? printCheck(id) : (id==='back' ? 'Auto graphic (header + logo)' : 'Plain wall')}</div>
+      <div class="meta">${graphicImgs[id] ? printCheck(id) : (id==='back' && bandFrac() ? 'Header band (text + logo) on top' : 'Plain wall')}</div>
       <div class="row"><button data-gfx="express" data-wall="${id}">✦ Adobe Express</button><button data-gfx="upload" data-wall="${id}">⬆ Upload</button>${graphicImgs[id] ? `<button data-gfx="clear" data-wall="${id}">✕</button>` : ''}</div></div>`;
   }).join('');
 }
@@ -1172,10 +1180,10 @@ function quoteLines(){
   const wallLen = (walls.includes('back')?w:0) + (walls.includes('left')?d:0) + (walls.includes('right')?d:0);
   if (wallLen) L('walls', `Walls (${wallLen} m × ${h} m)`, r2(wallLen*h), 'm²', RATES.wallPerM/2.5);
   // הגרפיקה האוטומטית (כותרת + לוגו) מחויבת רק כשהיא באמת מוצגת: על קיר אחורי בלי גרפיקה מותאמת, או על השלט התלוי
-  const autoBack = walls.includes('back') && !graphicImgs.back;
+  const autoBack = walls.includes('back') && bandFrac() > 0;   // פס כותרת על הקיר האחורי
   const hangingSign = state.type==='island' || state.type==='peninsula';
   if (autoBack || hangingSign) L('header', 'Brand header graphic', 1, 'pc', RATES.headerSign);
-  if (logoImg && autoBack) L('logo', 'Logo print', 1, 'pc', RATES.logoPrint);
+  if (logoImg && (autoBack || hangingSign)) L('logo', 'Logo print', 1, 'pc', RATES.logoPrint);
   if (hangingSign) L('hanging', 'Hanging sign + rigging', 1, 'pc', 480);
   const gfxArea = Object.keys(graphicImgs).filter(id => walls.includes(id)).reduce((s,id) => { const [a,b]=wallSize(id); return s+a*b; }, 0);
   if (gfxArea) L('wallgfx', 'Custom wall graphics', r2(gfxArea), 'm²', RATES.printPerM2);
@@ -1291,13 +1299,15 @@ bind('lightStyle','lightStyle'); bind('lightQty','lightQty'); bind('lightSides',
 
 function setLogo(dataUrl){
   state.logo = dataUrl;
-  if (!dataUrl){ logoImg = null; rebuildAll(); return; }
+  $('logoDel').hidden = !dataUrl;
+  if (!dataUrl){ logoImg = null; $('logo').value = ''; rebuildAll(); return; }
   const img = new Image(); img.onload = () => { logoImg = img; rebuildAll(); }; img.src = dataUrl;
 }
 $('logo').addEventListener('change', e => {
   const f = e.target.files[0]; if (!f) return;
   const r = new FileReader(); r.onload = () => setLogo(r.result); r.readAsDataURL(f);
 });
+$('logoDel').addEventListener('click', () => setLogo(null));
 
 // כפתורי גרפיקת קירות
 let gfxTarget = null;
@@ -1602,8 +1612,10 @@ function aiPrompt(opts = {}){
   lines.push('Preserve all existing elements with complete accuracy:', '');
   lines.push(`* Booth size ${s.w} × ${s.d} m, wall height ${s.h} m: ${wallDesc}. Exact proportions.`);
   if (walls.length) lines.push(`* ${colorName(s.wallColor)} walls${gfx.length ? `, with the printed graphics exactly as shown on: ${gfx.join(', ')}` : ' (plain, no graphics)'}. Do not add, change or invent any graphics, patterns or text.`);
-  if (walls.length) lines.push(`* ${colorName(s.accent)} header band with the text "${s.headerText}" exactly as written${s.logo ? ', plus the logo exactly as shown' : ''}${walls.includes('back') ? ' – only on the back wall as shown, do not extend it to other walls' : ''}. No other text anywhere except the items listed here.`);
-  if (s.type === 'island' || s.type === 'peninsula') lines.push(`* Suspended ${colorName(s.accent)} hanging sign above the booth with the text "${s.headerText}" exactly as written${s.logo ? ' and the logo' : ''}, hung from the hall ceiling on thin cables.`);
+  const hdr = [s.headerText.trim() && `the text "${s.headerText.trim()}" exactly as written`, s.logo && 'the logo exactly as shown'].filter(Boolean).join(', plus ');
+  if (walls.includes('back') && hdr) lines.push(`* ${colorName(s.accent)} header band across the top of the back wall with ${hdr} – only on the back wall as shown, do not extend it to other walls. No other text anywhere except the items listed here.`);
+  else if (walls.length) lines.push('* No header band and no extra text anywhere except the items listed here.');
+  if (s.type === 'island' || s.type === 'peninsula') lines.push(`* Suspended ${colorName(s.accent)} hanging sign above the booth${hdr ? ' with ' + hdr : ''}, hung from the hall ceiling on thin cables.`);
   if (s.lightStyle !== 'none' && nLights) lines.push(`* All ${nLights} ${LIGHT_TEXT[s.lightStyle] || 'light fixtures'}, with their exact positions and angles.`);
   for (const it of s.items) lines.push(`* ${itemText(it)} (${whereText(it)}).`);
   lines.push(`* ${FLOOR_TEXT[s.floor] || 'flooring as shown'}.`);
