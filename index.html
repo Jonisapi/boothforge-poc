@@ -28,6 +28,14 @@
   td { padding:3px 0; border-bottom:1px dashed var(--line); }
   td:last-child { text-align:right; white-space:nowrap; }
   .total td { font-weight:700; font-size:14px; border:none; padding-top:8px; }
+  #quote td { vertical-align:middle; padding-right:4px; }
+  #quote .qh td { color:#8b93a3; font-size:11px; border-bottom:1px solid var(--line); }
+  #quote .q { white-space:nowrap; color:#aab; }
+  #quote input { width:100%; box-sizing:border-box; background:transparent; color:inherit; border:1px solid transparent; border-radius:4px; padding:2px 4px; font:inherit; }
+  #quote input:hover, #quote input:focus { border-color:var(--line); background:rgba(255,255,255,.04); outline:none; }
+  #quote input.qp, #quote input.qa { width:72px; text-align:right; }
+  #quote input.edited { color:#f5c26b; }
+  #quote .qdel { padding:0 6px; line-height:18px; }
   #hud { position:absolute; left:12px; bottom:12px; background:rgba(15,17,21,.8); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:12px; color:var(--muted); }
   #views { position:absolute; right:12px; top:12px; display:flex; gap:6px; }
   #views button { text-align:center; }
@@ -63,7 +71,7 @@
 <div id="app">
   <aside id="panel">
     <h1>BoothForge <span style="color:var(--muted);font-weight:400">POC</span></h1>
-    <div class="sub">3D exhibition booth configurator · <b>v1.8</b></div>
+    <div class="sub">3D exhibition booth configurator · <b>v1.9</b></div>
 
     <h2>1 · Stand</h2>
     <label>Width (m)<select id="w"></select></label>
@@ -138,7 +146,12 @@
 
     <h2>6 · Quote estimate</h2>
     <table id="quote"></table>
-    <div class="sub" style="margin-top:6px">Placeholder rates (EUR, excl. space rental &amp; VAT)</div>
+    <div class="row" style="margin-top:6px;gap:6px;flex-wrap:wrap">
+      <button id="qAdd">+ Add line</button>
+      <select id="qCur" title="Currency" style="flex:0 0 64px;width:64px"><option>€</option><option>₪</option><option>$</option><option>£</option></select>
+      <button id="qReset" title="Back to the example prices">Reset prices</button>
+    </div>
+    <div class="sub" style="margin-top:4px">Click any unit price to change it – your prices are remembered for next projects (highlighted). Use “+ Add line” for transport, installation, design or a discount (negative amount). Excl. space rental &amp; VAT.</div>
 
     <h2>Project</h2>
     <div class="row">
@@ -188,6 +201,12 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 // ---------- Config / pricing (placeholder rates) ----------
 const RATES = { wallPerM: 95, headerSign: 250, logoPrint: 150, spot: 35, printPerM2: 45,
   floor: { concrete:34, carpetLight:12, carpetGrey:12, carpetBlue:12, carpetRed:12, wood:38, white:32 } };
+// מחירון: מחיר יחידה שהמשתמש שינה נשמר בדפדפן (לכל הפרויקטים); ברירת המחדל = מחירי הדוגמה למעלה
+let myRates = {}; try { myRates = JSON.parse(localStorage.getItem('bf_rates') || '{}'); } catch {}
+const rateOf = (key, def) => key in myRates ? myRates[key] : def;
+const setRate = (key, v) => { if (v === null) delete myRates[key]; else myRates[key] = v; localStorage.setItem('bf_rates', JSON.stringify(myRates)); };
+let currency = localStorage.getItem('bf_currency') || '€';
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const FLOORS = { concrete:{c:'#d8d6d0',r:.6}, carpetLight:{c:'#a9abaf',r:1}, carpetGrey:{c:'#5d626b',r:1}, carpetBlue:{c:'#26406b',r:1}, carpetRed:{c:'#7d2626',r:1},
   wood:{c:'#b98c5e',r:.55}, white:{c:'#eeeeee',r:.15} };
 
@@ -215,7 +234,7 @@ const CATALOG = {
 };
 
 const DEFAULT = { w:6, d:3, h:3, type:'corner', wallColor:'#f2f2f0', accent:'#1f5eff', floor:'concrete',
-  headerText:'YOUR BRAND', dims:true, logo:null, graphics:{},
+  headerText:'YOUR BRAND', dims:true, logo:null, graphics:{}, extras:[],
   lightStyle:'arm', lightQty:'auto', lightSides:false, lightColor:'#1a1a1a', lights:null,
   items:[ {id:1,kind:'counter',x:1.5,z:0.9,rot:0}, {id:2,kind:'tv',x:-1.6,z:-1.15,rot:0}, {id:3,kind:'plant',x:2.6,z:-1.1,rot:0} ] };
 
@@ -1137,37 +1156,74 @@ addEventListener('keydown', e => {
 
 // ---------- Quote ----------
 function quoteLines(){
+  // כל שורה: מפתח מחיר, תיאור, כמות, יחידה ומחיר ברירת מחדל ליחידה (המשתמש יכול לשנות את מחיר היחידה)
   const { w, d, h } = state; const lines = [];
-  const area = w*d;
-  lines.push([`Flooring ${area} m²`, area*RATES.floor[state.floor]]);
+  const L = (key, label, qty, unit, def) => lines.push({ key, label, qty, unit, unitPrice: rateOf(key, def) });
+  const r2 = n => Math.round(n*100)/100;
+  const floorName = document.querySelector(`#floor option[value="${state.floor}"]`)?.textContent || 'Flooring';
+  L(`floor.${state.floor}`, floorName, w*d, 'm²', RATES.floor[state.floor] ?? 0);
   const walls = wallsFor(state.type);
   const wallLen = (walls.includes('back')?w:0) + (walls.includes('left')?d:0) + (walls.includes('right')?d:0);
-  if (wallLen) lines.push([`Walls ${wallLen} m × ${h} m`, wallLen*RATES.wallPerM*(h/2.5)]);
+  if (wallLen) L('walls', `Walls (${wallLen} m × ${h} m)`, r2(wallLen*h), 'm²', RATES.wallPerM/2.5);
   // הגרפיקה האוטומטית (כותרת + לוגו) מחויבת רק כשהיא באמת מוצגת: על קיר אחורי בלי גרפיקה מותאמת, או על השלט התלוי
   const autoBack = walls.includes('back') && !graphicImgs.back;
   const hangingSign = state.type==='island' || state.type==='peninsula';
-  if (autoBack || hangingSign) lines.push(['Brand graphics / header', RATES.headerSign + (logoImg && autoBack ? RATES.logoPrint : 0)]);
-  if (state.type==='island' || state.type==='peninsula') lines.push(['Hanging sign + rigging', 480]);
+  if (autoBack || hangingSign) L('header', 'Brand header graphic', 1, 'pc', RATES.headerSign);
+  if (logoImg && autoBack) L('logo', 'Logo print', 1, 'pc', RATES.logoPrint);
+  if (hangingSign) L('hanging', 'Hanging sign + rigging', 1, 'pc', 480);
   const gfxArea = Object.keys(graphicImgs).filter(id => walls.includes(id)).reduce((s,id) => { const [a,b]=wallSize(id); return s+a*b; }, 0);
-  if (gfxArea) lines.push([`Custom wall graphics ${gfxArea} m²`, gfxArea*RATES.printPerM2]);
+  if (gfxArea) L('wallgfx', 'Custom wall graphics', r2(gfxArea), 'm²', RATES.printPerM2);
   const ls = LIGHT_STYLES[state.lightStyle || 'arm'];
-  if (ls.each){
+  if (state.lightStyle !== 'none'){
     const n = visibleLights().length;
-    if (n) lines.push([`${ls.name} × ${n}`, n * ls.each]);
-    if (ls.perM && n){ const m = trackSpans().reduce((s, x) => s + x.span, 0); lines.push([`Lighting track ${m.toFixed(1)} m`, m * ls.perM]); }
+    if (n) L(`light.${state.lightStyle||'arm'}`, ls.name, n, 'pc', ls.each);
+    if (ls.perM && n){ const m = trackSpans().reduce((s, x) => s + x.span, 0); L('track', 'Lighting track', r2(m), 'm', ls.perM); }
   }
   const counts = {}; state.items.forEach(i => counts[i.kind]=(counts[i.kind]||0)+1);
-  for (const k in counts) lines.push([`${CATALOG[k].name} × ${counts[k]}`, counts[k]*CATALOG[k].price]);
-  // הדפסה מותאמת על רהיטים (למשל חזית דלפק)
-  const branded = state.items.filter(i => i.graphic && BRAND_SURFACE[i.kind]?.price);
-  if (branded.length) lines.push([`Custom furniture graphics × ${branded.length}`, branded.reduce((s,i) => s + BRAND_SURFACE[i.kind].price, 0)]);
+  for (const k in counts) L(`item.${k}`, CATALOG[k].name, counts[k], 'pc', CATALOG[k].price);
+  // הדפסה מותאמת על רהיטים (למשל חזית דלפק) – לפי סוג פריט
+  const branded = {}; state.items.filter(i => i.graphic && BRAND_SURFACE[i.kind]?.price).forEach(i => branded[i.kind]=(branded[i.kind]||0)+1);
+  for (const k in branded) L(`brandgfx.${k}`, `${BRAND_SURFACE[k].label}`, branded[k], 'pc', BRAND_SURFACE[k].price);
   return lines;
 }
 function renderQuote(){
-  const lines = quoteLines(); const total = lines.reduce((s,l)=>s+l[1],0);
-  const fmt = n => '€' + Math.round(n).toLocaleString('en');
-  document.getElementById('quote').innerHTML = lines.map(l=>`<tr><td>${l[0]}</td><td>${fmt(l[1])}</td></tr>`).join('') + `<tr class="total"><td>Total</td><td>${fmt(total)}</td></tr>`;
+  const lines = quoteLines(), extras = state.extras || (state.extras = []);
+  const fmt = n => currency + (Math.round(n*100)/100).toLocaleString('en', { minimumFractionDigits:0, maximumFractionDigits:2 });
+  const total = lines.reduce((s,l)=>s+l.qty*l.unitPrice,0) + extras.reduce((s,e)=>s+(+e.amount||0),0);
+  const num = n => Number.isInteger(n) ? n : n.toFixed(2);
+  document.getElementById('quote').innerHTML =
+    '<tr class="qh"><td>Item</td><td>Qty</td><td>Unit price</td><td>Total</td></tr>' +
+    lines.map(l => `<tr><td>${esc(l.label)}</td><td class="q">${num(l.qty)} ${l.unit}</td>`+
+      `<td><input class="qp${l.key in myRates ? ' edited' : ''}" type="number" min="0" step="any" data-key="${l.key}" value="${l.unitPrice}" title="Unit price – your change is remembered for all projects"></td>`+
+      `<td>${fmt(l.qty*l.unitPrice)}</td></tr>`).join('') +
+    extras.map((e,i) => `<tr><td colspan="3"><div style="display:flex;gap:4px;align-items:center"><button class="qdel" data-i="${i}" title="Remove line">×</button>`+
+      `<input class="qx" data-i="${i}" value="${esc(e.label)}" placeholder="Description (e.g. Transport, Discount)"></div></td>`+
+      `<td><input class="qa" type="number" step="any" data-i="${i}" value="${e.amount}" title="Amount (use a negative number for a discount)"></td></tr>`).join('') +
+    `<tr class="total"><td colspan="3">Total</td><td>${fmt(total)}</td></tr>`;
 }
+// עריכה: מחיר יחידה (נשמר במחירון), שורות חופשיות (נשמרות בפרויקט)
+document.getElementById('quote').addEventListener('change', e => {
+  const t = e.target;
+  if (t.classList.contains('qp')){ const v = parseFloat(t.value); setRate(t.dataset.key, isFinite(v) && v >= 0 ? v : null); }
+  else if (t.classList.contains('qx')) state.extras[t.dataset.i].label = t.value;
+  else if (t.classList.contains('qa')) state.extras[t.dataset.i].amount = parseFloat(t.value) || 0;
+  else return;
+  renderQuote();
+});
+document.getElementById('quote').addEventListener('click', e => {
+  if (e.target.classList.contains('qdel')){ state.extras.splice(+e.target.dataset.i, 1); renderQuote(); }
+});
+document.getElementById('qAdd').onclick = () => {
+  (state.extras ||= []).push({ label:'', amount:0 }); renderQuote();
+  const all = document.querySelectorAll('#quote .qx'); all[all.length-1]?.focus();
+};
+document.getElementById('qCur').value = currency;
+document.getElementById('qCur').onchange = e => { currency = e.target.value; localStorage.setItem('bf_currency', currency); renderQuote(); };
+document.getElementById('qReset').onclick = () => {
+  if (!Object.keys(myRates).length) return;
+  if (!confirm('Reset all unit prices to the example prices? (Your added lines stay.)')) return;
+  myRates = {}; localStorage.removeItem('bf_rates'); renderQuote();
+};
 let lastConflicts = 0;
 function updateHud(conflicts = lastConflicts){
   lastConflicts = conflicts;
