@@ -71,7 +71,7 @@
 <div id="app">
   <aside id="panel">
     <h1>BoothForge <span style="color:var(--muted);font-weight:400">POC</span></h1>
-    <div class="sub">3D exhibition booth configurator · <b>v1.9</b></div>
+    <div class="sub">3D exhibition booth configurator · <b>v1.10</b></div>
 
     <h2>1 · Stand</h2>
     <label>Width (m)<select id="w"></select></label>
@@ -1571,7 +1571,18 @@ function whereText(it){
   const lr = fx < -.33 ? 'left' : fx > .33 ? 'right' : 'centre', fb = fz < -.33 ? 'back' : fz > .33 ? 'front' : 'middle';
   return lr === 'centre' && fb === 'middle' ? 'in the centre' : `${fb}-${lr}`;
 }
-function aiPrompt(){
+// מצלמה ואנשים: ברירת מחדל = צילום מגובה עיניים אמיתי + מבקרים מטושטשים בתנועה (כמו צילום אמיתי בתערוכה)
+const AI_CAMERA = {
+  eye: 'Re-photograph the booth from a realistic human viewpoint: camera at standing eye height (about 1.6–1.7 m) in the aisle, a natural three-quarter view of the open sides, framing the whole booth. Keep the horizon level and all vertical lines perfectly vertical (architectural two-point perspective, no tilt, no bird’s-eye or miniature/diorama look). The booth sits square to the hall’s aisles and column grid, not rotated or skewed. Only the viewpoint changes – every design element stays exactly the same.',
+  elevated: 'Re-photograph the booth from a slightly elevated viewpoint (about 3–4 m, like from a mezzanine), a natural three-quarter view framing the whole booth. Keep all vertical lines perfectly vertical (no tilt, no miniature/diorama look). The booth sits square to the hall’s aisles and column grid, not rotated or skewed. Only the viewpoint changes – every design element stays exactly the same.',
+  same: 'Keep the identical camera angle, perspective and composition as the attached image.',
+};
+const AI_PEOPLE = {
+  blur: 'Add a few visitors (3–5) walking past in the aisles around the booth, captured with a slow shutter so they appear as soft, semi-transparent motion-blurred figures – unrecognisable, natural, never blocking the booth, its furniture or its graphics. Nobody stands inside the booth.',
+  none: 'No people.',
+};
+function aiPrompt(opts = {}){
+  const cam = AI_CAMERA[opts.camera] || AI_CAMERA.eye, ppl = AI_PEOPLE[opts.people] || AI_PEOPLE.blur;
   const s = state, walls = wallsFor(s.type);
   const wallDesc = { inline:'U-shaped stand with back and both side walls (one open side)', corner:'L-shaped corner stand with a back wall and a left side wall (two open sides)',
     peninsula:'peninsula stand with only a back wall (three open sides)', island:'island stand with no walls (open on all four sides)' }[s.type];
@@ -1583,33 +1594,41 @@ function aiPrompt(){
   lines.push('Use the attached image as the absolute architectural and visual blueprint. Reproduce the booth exactly as shown, without any creative interpretation, redesign or modifications.', '');
   lines.push('Preserve all existing elements with complete accuracy:', '');
   lines.push(`* Booth size ${s.w} × ${s.d} m, wall height ${s.h} m: ${wallDesc}. Exact proportions.`);
-  lines.push('* Identical camera angle, perspective and composition.');
   if (walls.length) lines.push(`* ${colorName(s.wallColor)} walls${gfx.length ? `, with the printed graphics exactly as shown on: ${gfx.join(', ')}` : ' (plain, no graphics)'}. Do not add, change or invent any graphics, patterns or text.`);
-  if (walls.length) lines.push(`* ${colorName(s.accent)} header band with the text "${s.headerText}" exactly as written${s.logo ? ', plus the logo exactly as shown' : ''}. No other text anywhere.`);
+  if (walls.length) lines.push(`* ${colorName(s.accent)} header band with the text "${s.headerText}" exactly as written${s.logo ? ', plus the logo exactly as shown' : ''}${walls.includes('back') ? ' – only on the back wall as shown, do not extend it to other walls' : ''}. No other text anywhere.`);
   if (s.lightStyle !== 'none' && nLights) lines.push(`* All ${nLights} ${LIGHT_TEXT[s.lightStyle] || 'light fixtures'}, with their exact positions and angles.`);
   for (const it of s.items) lines.push(`* ${itemText(it)} (${whereText(it)}).`);
   lines.push(`* ${FLOOR_TEXT[s.floor] || 'flooring as shown'}.`);
   lines.push('* Exact furniture positions, sizes, orientations and spacing.', '');
+  lines.push('CAMERA:', '', cam, '');
   lines.push('PHOTOREALISTIC ENHANCEMENT:', '');
   lines.push('Make the booth appear physically constructed inside a premium international exhibition hall. Introduce realistic material textures, natural wood grain, authentic leather and fabric surfaces, subtle reflections, fine surface details and physically accurate lighting.', '');
   lines.push(`Create natural contact shadows, realistic depth, soft ambient exhibition lighting${nLights ? ' and warm illumination from the existing spotlights' : ''}.`, '');
-  lines.push('The surrounding exhibition environment should be subtle, neutral and softly out of focus, so the booth remains the primary subject.', '');
+  lines.push('The surrounding exhibition environment should be subtle, neutral and softly out of focus, so the booth remains the primary subject.', '', ppl, '');
   lines.push('Photographed with a professional full-frame architectural camera: realistic exposure, exceptional clarity, accurate colour reproduction, natural dynamic range, premium commercial photography quality.', '');
   lines.push('OUTPUT REQUIREMENTS:', '');
-  lines.push('* Ultra-photorealistic, landscape 16:9.', '* Professional architectural photography, client-presentation quality.', '* No people.',
+  lines.push('* Ultra-photorealistic, landscape 16:9.', '* Professional architectural photography, client-presentation quality.', opts.people === 'none' ? '* No people.' : '* Only motion-blurred passers-by outside the booth – no sharp or posing people.',
     '* No additional furniture, plants or decorative elements.', '* No changes to the design, geometry, colours, graphics, text or branding.',
     '* No artistic interpretation. No CGI, plastic or artificial rendering appearance.', '');
   lines.push('The final image must look like a genuine professional photograph of the exact same booth after physical construction. Change only the realism. Do not change the design.');
   return lines.map(l => l.replace(/^\* (\S)/, (m, c) => '* ' + c.toUpperCase())).join('\n');
 }
 function showAiPrompt(){
-  const o = overlayEl(), text = aiPrompt();
+  const o = overlayEl(); let text = '';
+  const sel = 'background:#11141a;color:#dde;border:1px solid #333a48;border-radius:6px;padding:4px 6px;font:13px system-ui';
   o.innerHTML = '<div style="font-size:18px;font-weight:600">🤖 AI photo prompt</div>'+
     '<div style="color:#ccd;max-width:640px;line-height:1.5">1. Click <b>✨ Render image</b> and download the PNG.&nbsp; 2. Open ChatGPT (or another image AI), attach the PNG.&nbsp; 3. Paste this prompt.<br>'+
     '<span style="color:#f5c26b">AI may still change details – check graphics &amp; text before sending, and label it “Artist’s impression”.</span></div>'+
+    `<div style="display:flex;gap:14px;flex-wrap:wrap;justify-content:center">`+
+    `<label>Camera <select id="aiCam" style="${sel}"><option value="eye">Eye level – like a real photo</option><option value="elevated">Slightly elevated (~3–4 m)</option><option value="same">Same as my render</option></select></label>`+
+    `<label>Visitors <select id="aiPpl" style="${sel}"><option value="blur">Motion-blurred passers-by</option><option value="none">No people</option></select></label></div>`+
     '<textarea id="aiText" readonly style="width:min(720px,90vw);height:min(52vh,460px);font:12px/1.45 ui-monospace,Consolas,monospace;background:#11141a;color:#dde;border:1px solid #333a48;border-radius:6px;padding:10px;text-align:left"></textarea>'+
     '<div style="display:flex;gap:8px"><button id="aiCopy" class="primary">📋 Copy prompt</button><button id="aiClose">Close</button></div>';
-  const ta = o.querySelector('#aiText'); ta.value = text;
+  const ta = o.querySelector('#aiText'), cam = o.querySelector('#aiCam'), ppl = o.querySelector('#aiPpl');
+  cam.value = localStorage.getItem('bf_aiCam') || 'eye'; ppl.value = localStorage.getItem('bf_aiPpl') || 'blur';
+  const refresh = () => { text = aiPrompt({ camera:cam.value, people:ppl.value }); ta.value = text;
+    localStorage.setItem('bf_aiCam', cam.value); localStorage.setItem('bf_aiPpl', ppl.value); };
+  cam.onchange = ppl.onchange = refresh; refresh();
   o.querySelector('#aiClose').onclick = () => o.remove();
   o.querySelector('#aiCopy').onclick = async e => {
     try { await navigator.clipboard.writeText(text); } catch { ta.select(); document.execCommand('copy'); }
