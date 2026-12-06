@@ -63,7 +63,7 @@
 <div id="app">
   <aside id="panel">
     <h1>BoothForge <span style="color:var(--muted);font-weight:400">POC</span></h1>
-    <div class="sub">3D exhibition booth configurator · <b>v1.5</b></div>
+    <div class="sub">3D exhibition booth configurator · <b>v1.6</b></div>
 
     <h2>1 · Stand</h2>
     <label>Width (m)<select id="w"></select></label>
@@ -86,6 +86,8 @@
     <label>Brand color<input id="accent" type="color" /></label>
     <label>Flooring
       <select id="floor">
+        <option value="concrete">Raised floor – light concrete</option>
+        <option value="carpetLight">Carpet – light grey</option>
         <option value="carpetGrey">Carpet – graphite</option>
         <option value="carpetBlue">Carpet – navy</option>
         <option value="carpetRed">Carpet – red</option>
@@ -182,8 +184,8 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 
 // ---------- Config / pricing (placeholder rates) ----------
 const RATES = { wallPerM: 95, headerSign: 250, logoPrint: 150, spot: 35, printPerM2: 45,
-  floor: { carpetGrey:12, carpetBlue:12, carpetRed:12, wood:38, white:32 } };
-const FLOORS = { carpetGrey:{c:'#5d626b',r:1}, carpetBlue:{c:'#26406b',r:1}, carpetRed:{c:'#7d2626',r:1},
+  floor: { concrete:34, carpetLight:12, carpetGrey:12, carpetBlue:12, carpetRed:12, wood:38, white:32 } };
+const FLOORS = { concrete:{c:'#d8d6d0',r:.6}, carpetLight:{c:'#a9abaf',r:1}, carpetGrey:{c:'#5d626b',r:1}, carpetBlue:{c:'#26406b',r:1}, carpetRed:{c:'#7d2626',r:1},
   wood:{c:'#b98c5e',r:.55}, white:{c:'#eeeeee',r:.15} };
 
 const CATALOG = {
@@ -204,7 +206,7 @@ const CATALOG = {
   coffeetable:{ name:'Lounge coffee table', price:160, size:[1.2,0.6] },
 };
 
-const DEFAULT = { w:6, d:3, h:3, type:'corner', wallColor:'#f2f2f0', accent:'#1f5eff', floor:'carpetGrey',
+const DEFAULT = { w:6, d:3, h:3, type:'corner', wallColor:'#f2f2f0', accent:'#1f5eff', floor:'concrete',
   headerText:'YOUR BRAND', dims:true, logo:null, graphics:{},
   lightStyle:'arm', lightQty:'auto', lightSides:false, lightColor:'#1a1a1a', lights:null,
   items:[ {id:1,kind:'counter',x:1.5,z:0.9,rot:0}, {id:2,kind:'tv',x:-1.6,z:-1.15,rot:0}, {id:3,kind:'plant',x:2.6,z:-1.1,rot:0} ] };
@@ -334,7 +336,7 @@ function buildBooth(){
   const fl = FLOORS[state.floor];
   const floorH = state.floor.startsWith('carpet') ? 0.015 : 0.06;
   // רצפה עם טקסטורה: שטיח – סיבים דקים; עץ – פרקט; לבן מבריק – חלק
-  const floorMap = state.floor.startsWith('carpet') ? tiled(texCarpet(), w*1.5, d*1.5) : state.floor === 'wood' ? tiled(texWood(), w/1.2, d/1.2) : null;
+  const floorMap = state.floor.startsWith('carpet') ? tiled(texCarpet(), w*1.5, d*1.5) : state.floor === 'wood' ? tiled(texWood(), w/1.2, d/1.2) : state.floor === 'concrete' ? tiled(texConcrete(), w/2.5, d/2.5) : null;
   boothGroup.add(box(w, floorH, d, new THREE.MeshStandardMaterial({ color:fl.c, roughness:fl.r, map:floorMap }), 0, 0, 0));
 
   const wallMat = mat(state.wallColor, { roughness:.85 });
@@ -1219,14 +1221,17 @@ function showRender(url, name='booth-render.png', note=''){
 }
 // סגנון רינדור: "מצגת" = רקע כהה, הביתן "מרחף" על פלטת בטון, בלי רצפת אולם וערפל
 function applyRenderStyle(style){
-  const prev = { bg:scene.background, fog:scene.fog, hall:hall.visible }; let slab = null;
+  const prev = { bg:scene.background, fog:scene.fog, hall:hall.visible, tm:renderer.toneMapping, ex:renderer.toneMappingExposure }; let slab = null;
   if (style === 'present'){
+    // AgX: עקומת טונים "קולנועית" רכה – פחות שרוף בלבן, צבעים טבעיים יותר (כמו בהדמיות אדריכליות)
+    if (THREE.AgXToneMapping !== undefined){ renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 1.25; }
     hall.visible = false; scene.fog = null; scene.background = new THREE.Color('#0b0b0c');
     const { w, d } = state, sw = w + .8, sd = d + .8;
     slab = box(sw, .14, sd, new THREE.MeshStandardMaterial({ color:'#d4d4cf', roughness:.85, map:tiled(texConcrete(), sw/3, sd/3) }), 0, -.14, 0);
     scene.add(slab);
   }
-  return () => { scene.background = prev.bg; scene.fog = prev.fog; hall.visible = prev.hall; if (slab){ scene.remove(slab); slab.geometry.dispose(); } };
+  return () => { scene.background = prev.bg; scene.fog = prev.fog; hall.visible = prev.hall;
+    renderer.toneMapping = prev.tm; renderer.toneMappingExposure = prev.ex; if (slab){ scene.remove(slab); slab.geometry.dispose(); } };
 }
 
 // ---------- Render HD: רינדור ריאליסטי (path tracing) בדפדפן ----------
@@ -1271,19 +1276,41 @@ function hdProgress(onCancel){
 function hdCamera(aspect, style){
   const cam=camera.clone(); cam.aspect=aspect; cam.updateProjectionMatrix();
   if (!$('hdFrame').checked) return cam;
-  const box=new THREE.Box3().expandByObject(boothGroup).expandByObject(itemsGroup);
+  // רק מה שבאמת נראה בתמונה: בלי עזרי בחירה נסתרים, תוויות וקונוסי אור שקופים
+  // פינות של כל אובייקט בנפרד (ולא תיבה אחת גדולה – לתיבה כזו יש פינות "ריקות" שמקטינות את הביתן בפריים)
+  const box=new THREE.Box3(), tmp=new THREE.Box3(), corners=[];
+  const addCorners = b => { for (const x of [b.min.x,b.max.x]) for (const y of [b.min.y,b.max.y]) for (const z of [b.min.z,b.max.z]) corners.push(new THREE.Vector3(x,y,z)); };
+  for (const g of [boothGroup, itemsGroup]) g.traverseVisible(o=>{
+    if (!o.isMesh || o.material===pickMat || (o.material?.transparent && o.material.opacity < .3)) return;
+    o.geometry.computeBoundingBox(); tmp.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld); box.union(tmp); addCorners(tmp);
+  });
   const dir=new THREE.Vector3().subVectors(camera.position, controls.target).normalize();
   if (style === 'present'){
+    const slab=new THREE.Box3(new THREE.Vector3(-state.w/2-.4, -.14, -state.d/2-.4), new THREE.Vector3(state.w/2+.4, 0, state.d/2+.4));
+    box.union(slab); addCorners(slab); // כולל פלטת הבטון
     // מבט "מודל" כמו בהדמיות מקצועיות: עדשה ארוכה (מעט עיוות) וזווית גבוהה של ~40°, באותו כיוון אופקי של המסך
-    cam.fov = 24; cam.updateProjectionMatrix();
-    const az = Math.atan2(dir.x, dir.z), el = THREE.MathUtils.degToRad(40);
+    cam.fov = 15; cam.updateProjectionMatrix();
+    // זווית קבועה ~30° מהחזית (בצד שבו המשתמש מסתכל) – הצד הארוך פונה למצלמה וממלא פריים רחב
+    const sideAz = Math.atan2(dir.x, dir.z), az = (sideAz >= 0 ? 1 : -1) * THREE.MathUtils.degToRad(30), el = THREE.MathUtils.degToRad(36);
     dir.set(Math.sin(az)*Math.cos(el), Math.sin(el), Math.cos(az)*Math.cos(el));
   }
   const sphere=box.getBoundingSphere(new THREE.Sphere());
   const vf=THREE.MathUtils.degToRad(cam.fov)/2, hf=Math.atan(Math.tan(vf)*aspect);
-  const dist=sphere.radius/Math.sin(Math.min(vf,hf))*(style === 'present' ? 0.9 : 0.82);
-  cam.position.copy(sphere.center).addScaledVector(dir, dist);
-  cam.lookAt(sphere.center); cam.updateMatrixWorld(); return cam;
+  let dist=sphere.radius/Math.sin(Math.min(vf,hf));
+  const target=sphere.center.clone();
+  cam.position.copy(target).addScaledVector(dir, dist); cam.lookAt(target); cam.updateMatrixWorld();
+  // מסגור מדויק: מקרינים את הפינות למסך, ממרכזים ומקרבים עד שהביתן ממלא ~90% מהפריים
+  const fill = style === 'present' ? 0.9 : 0.86;
+  for (let it=0; it<4; it++){
+    let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
+    for (const c of corners){ const p=c.clone().project(cam); x0=Math.min(x0,p.x); x1=Math.max(x1,p.x); y0=Math.min(y0,p.y); y1=Math.max(y1,p.y); }
+    const halfH=Math.tan(vf)*dist, halfW=halfH*aspect;
+    const right=new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld,0), up=new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld,1);
+    target.addScaledVector(right, (x0+x1)/2*halfW).addScaledVector(up, (y0+y1)/2*halfH);
+    dist *= Math.max((x1-x0)/2, (y1-y0)/2) / fill;
+    cam.position.copy(target).addScaledVector(dir, dist); cam.lookAt(target); cam.updateMatrixWorld();
+  }
+  return cam;
 }
 // גיבוי: רינדור רגיל ברזולוציה גבוהה עם המנוע הקיים
 function rasterHD(W,H,style){
@@ -1318,7 +1345,8 @@ async function renderHD(){
     // סביבת "סטודיו" רכה במקום סביבת ה-PMREM (שאינה נתמכת ב-path tracer)
     // במצגת: תאורת סטודיו בהירה יותר מלמעלה, ורקע שחור נפרד (הרקע לא מאיר את הסצנה)
     const sky=new GradientEquirectTexture();
-    if (style === 'present'){ sky.topColor.set('#e9ebef'); sky.bottomColor.set('#3a3d42'); }
+    // תאורת סטודיו רכה: שמיים לבנים מלמעלה + "החזר" בהיר מלמטה – צללים רכים, בלי פינות חשוכות
+    if (style === 'present'){ sky.topColor.set('#ffffff'); sky.bottomColor.set('#9a9da3'); }
     else { sky.topColor.set('#c9ced6'); sky.bottomColor.set('#6f7680'); }
     sky.exponent=2; sky.update();
     scene.environment=sky; scene.background = style === 'present' ? styledBg : sky; scene.fog=null;
