@@ -1,0 +1,9 @@
+3D models – all from Poly Haven (https://polyhaven.com), license CC0 1.0 (public domain, free for commercial use, no attribution required).
+Downloaded 2026-12-06 at 1k texture resolution, packed to single GLB files with tools/pack-glb.mjs.
+
+armchair.glb     modern_arm_chair_01      by Vibrant Nordic
+sofa.glb         sofa_02                  by Kirill Sannikov
+plant.glb        potted_plant_02          by Rico Cilliers
+chair.glb        dining_chair_02          by James Ray Cock
+coffeetable.glb  modern_coffee_table_01   by Amin
+barstool.glb     bar_chair_round_01       by Dairon Sanchez
