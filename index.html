@@ -52,7 +52,10 @@
 <script type="importmap">
 { "imports": {
   "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/",
+  "three/examples/jsm/": "https://unpkg.com/three@0.160.0/examples/jsm/",
+  "three-mesh-bvh": "https://unpkg.com/three-mesh-bvh@0.7.8/src/index.js",
+  "three-gpu-pathtracer": "https://unpkg.com/three-gpu-pathtracer@0.0.23/src/index.js"
 } }
 </script>
 </head>
@@ -60,7 +63,7 @@
 <div id="app">
   <aside id="panel">
     <h1>BoothForge <span style="color:var(--muted);font-weight:400">POC</span></h1>
-    <div class="sub">3D exhibition booth configurator · <b>v1.1</b></div>
+    <div class="sub">3D exhibition booth configurator · <b>v1.2</b></div>
 
     <h2>1 · Stand</h2>
     <label>Width (m)<select id="w"></select></label>
@@ -137,8 +140,21 @@
 
     <h2>Project</h2>
     <div class="row">
-      <button id="shot" class="primary">📷 Render PNG</button>
+      <button id="shot">📷 Quick PNG</button>
+      <button id="hd" class="primary">✨ Render HD</button>
     </div>
+    <div class="row" style="margin-top:6px">
+      <select id="hdQuality" title="Render HD quality">
+        <option value="draft">HD draft · 1600 px · ~20 s</option>
+        <option value="high" selected>HD high · 2560 px · ~1–2 min</option>
+        <option value="print">HD print · 3840 px · ~3–5 min</option>
+      </select>
+    </div>
+    <label class="row" style="margin-top:6px;gap:6px;align-items:center"><input type="checkbox" id="hdFrame" checked> Auto-frame the stand (uncheck to keep your exact camera, e.g. Visitor view)</label>
+    <div class="row" style="margin-top:6px">
+      <button id="glb">⬇ Export 3D model (GLB)</button>
+    </div>
+    <div class="sub" style="margin-top:4px">HD = realistic light &amp; shadows (path tracing). GLB opens in Adobe Substance 3D Stager, Blender, etc.</div>
     <div class="row" style="margin-top:6px">
       <button id="save">Save</button><button id="load">Load</button><button id="exportJson">Export JSON</button><button id="reset">Reset</button>
     </div>
@@ -1074,16 +1090,145 @@ $('rot').onclick = rotateSel; $('del').onclick = deleteSel; $('dup').onclick = d
 
 function download(name, href){ try { const a=document.createElement('a'); a.download=name; a.href=href; a.click(); } catch {} }
 // תצוגת רינדור בשכבה – עובד גם כשהורדות חסומות (למשל בדף משותף)
-function showRender(url){
+function overlayEl(){
   let o=document.getElementById('renderOverlay');
   if(!o){ o=document.createElement('div'); o.id='renderOverlay';
-    o.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.75);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;z-index:99;color:#fff;font:14px system-ui';
-    o.onclick=e=>{ if(e.target===o) o.remove(); }; document.body.appendChild(o); }
-  o.innerHTML='<img style="max-width:90vw;max-height:80vh;border-radius:6px;box-shadow:0 10px 40px #000">'+
-    '<div>Right-click the image → Save image as… &nbsp;·&nbsp; click outside to close</div>';
-  o.querySelector('img').src=url;
+    o.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.78);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;z-index:99;color:#fff;font:14px system-ui;text-align:center;padding:20px';
+    document.body.appendChild(o); }
+  o.onclick=null; return o;
 }
-$('shot').onclick = () => { selBox.visible=false; renderer.render(scene,camera); const url=renderer.domElement.toDataURL('image/png'); refreshSelection(); download('booth-render.png', url); showRender(url); };
+function showRender(url, name='booth-render.png', note=''){
+  const o=overlayEl(); o.onclick=e=>{ if(e.target===o) o.remove(); };
+  o.innerHTML='<img style="max-width:92vw;max-height:76vh;border-radius:6px;box-shadow:0 10px 40px #000">'+
+    `<div>${note}</div><div class="row" style="gap:8px;justify-content:center"><a id="ovDl" class="primary" style="padding:8px 14px;border-radius:8px;background:#1f5eff;color:#fff;text-decoration:none">⬇ Download PNG</a>`+
+    '<button id="ovClose">Close</button></div><div style="color:#aab">If the download is blocked: right-click the image → Save image as…</div>';
+  o.querySelector('img').src=url;
+  const a=o.querySelector('#ovDl'); a.href=url; a.download=name;
+  o.querySelector('#ovClose').onclick=()=>o.remove();
+}
+$('shot').onclick = () => { selBox.visible=false; renderer.render(scene,camera); const url=renderer.domElement.toDataURL('image/png'); refreshSelection(); showRender(url, 'booth-quick.png'); };
+
+// ---------- Render HD: רינדור ריאליסטי (path tracing) בדפדפן ----------
+let hdBusy = false, ptMod = null;
+// תאימות: three-gpu-pathtracer קורא שדות סצנה שנוספו רק ב-three r162+ (גם בסצנה הפנימית שלו)
+(function patchSceneDefaults(){
+  const P = THREE.Scene.prototype, probe = new THREE.Scene();
+  const lazy = (key, make) => { if (key in probe) return; const k = '_' + key;
+    Object.defineProperty(P, key, { configurable:true, get(){ return this[k] ??= make(); }, set(v){ this[k] = v; } }); };
+  lazy('environmentRotation', () => new THREE.Euler());
+  lazy('backgroundRotation', () => new THREE.Euler());
+  lazy('environmentIntensity', () => 1);
+  lazy('backgroundIntensity', () => 1);
+  lazy('backgroundBlurriness', () => 0);
+})();
+const HD_Q = { draft:{w:1600, spp:96}, high:{w:2560, spp:256}, print:{w:3840, spp:400} };
+const nextFrame = () => new Promise(r => requestAnimationFrame(() => r()));
+// מסתיר עזרי עריכה (מידות, בחירה, התנגשויות) ומחזיר פונקציית שחזור
+function hideHelpers(){
+  const hidden=[selBox, dimGroup, conflictGroup].filter(o=>o.visible); hidden.forEach(o=>o.visible=false);
+  return () => { hidden.forEach(o=>o.visible=true); refreshSelection(); };
+}
+function hdProgress(onCancel){
+  const o=overlayEl();
+  o.innerHTML='<div style="font-size:18px;font-weight:600">✨ Rendering HD…</div><div id="hdMsg" style="color:#ccd">Preparing</div>'+
+    '<div style="width:min(420px,80vw);height:8px;background:#333a48;border-radius:4px;overflow:hidden"><div id="hdBar" style="height:100%;width:0;background:#1f5eff;transition:width .2s"></div></div>'+
+    '<canvas id="hdPrev" style="max-width:min(640px,86vw);border-radius:6px;box-shadow:0 10px 40px #000;display:none"></canvas>'+
+    '<button id="hdStop">Stop &amp; keep current image</button>';
+  o.querySelector('#hdStop').onclick=onCancel;
+  return { set(msg,p){ o.querySelector('#hdMsg').textContent=msg; if(p!=null) o.querySelector('#hdBar').style.width=Math.round(p*100)+'%'; },
+           preview(src){ const c=o.querySelector('#hdPrev'); if(!c) return; c.style.display='block'; c.width=640; c.height=Math.round(640*src.height/src.width); c.getContext('2d').drawImage(src,0,0,c.width,c.height); } };
+}
+// מצלמת HD: אותו כיוון מבט כמו במסך, אבל מקרבת כך שהביתן ממלא את הפריים (אלא אם במבט מבקר)
+function hdCamera(aspect){
+  const cam=camera.clone(); cam.aspect=aspect; cam.updateProjectionMatrix();
+  if (!$('hdFrame').checked) return cam;
+  const box=new THREE.Box3().expandByObject(boothGroup).expandByObject(itemsGroup);
+  const sphere=box.getBoundingSphere(new THREE.Sphere());
+  const vf=THREE.MathUtils.degToRad(cam.fov)/2, hf=Math.atan(Math.tan(vf)*aspect);
+  const dist=sphere.radius/Math.sin(Math.min(vf,hf))*0.82;
+  const dir=new THREE.Vector3().subVectors(camera.position, controls.target).normalize();
+  cam.position.copy(sphere.center).addScaledVector(dir, dist);
+  cam.lookAt(sphere.center); cam.updateMatrixWorld(); return cam;
+}
+// גיבוי: רינדור רגיל ברזולוציה גבוהה עם המנוע הקיים
+function rasterHD(W,H){
+  const cam=hdCamera(W/H);
+  const ps=renderer.getPixelRatio(); renderer.setPixelRatio(1); renderer.setSize(W,H,false);
+  renderer.render(scene,cam); const url=renderer.domElement.toDataURL('image/png');
+  renderer.setPixelRatio(ps); resize(); return url;
+}
+async function renderHD(){
+  if (hdBusy) return;
+  const q=HD_Q[$('hdQuality').value]||HD_Q.high, W=q.w, H=Math.round(W*9/16);
+  let stop=false; const ui=hdProgress(()=>{ stop=true; });
+  hdBusy=true; const restore=hideHelpers();
+  const env=scene.environment, bg=scene.background, fog=scene.fog;
+  let r2=null, pt=null, url=null, note='';
+  try {
+    ui.set('Loading the path-tracing engine…', 0);
+    if (!ptMod) ptMod = await withTimeout(import('three-gpu-pathtracer'), 30000, 'load path tracer');
+    const { WebGLPathTracer, GradientEquirectTexture } = ptMod;
+    r2 = new THREE.WebGLRenderer({ antialias:false, preserveDrawingBuffer:true });
+    r2.setPixelRatio(1); r2.setSize(W,H,false);
+    r2.toneMapping=renderer.toneMapping; r2.toneMappingExposure=renderer.toneMappingExposure; r2.outputColorSpace=THREE.SRGBColorSpace;
+    // סביבת "סטודיו" רכה במקום סביבת ה-PMREM (שאינה נתמכת ב-path tracer)
+    const sky=new GradientEquirectTexture(); sky.topColor.set('#c9ced6'); sky.bottomColor.set('#6f7680'); sky.exponent=2; sky.update();
+    scene.environment=sky; scene.background=sky; scene.fog=null;
+    const cam=hdCamera(W/H);
+    scene.updateMatrixWorld(true);
+    ui.set('Building the scene (BVH)…', 0); await nextFrame();
+    pt=new WebGLPathTracer(r2);
+    pt.tiles.set(2,2); pt.minSamples=1; pt.dynamicLowRes=false; pt.renderScale=1; pt.filterGlossyFactor=0.5;
+    pt.setScene(scene, cam);
+    const t0=performance.now();
+    while (pt.samples < q.spp && !stop){
+      const f0=performance.now();
+      while (performance.now()-f0 < 40 && pt.samples < q.spp) pt.renderSample();
+      const p=pt.samples/q.spp, el=(performance.now()-t0)/1000, left=p>0.02 ? Math.max(0,el/p-el) : null;
+      ui.set(`${Math.floor(pt.samples)} / ${q.spp} samples${left!=null?` · ~${Math.ceil(left)} s left`:''}`, p);
+      if ((pt.samples|0)%8===0) ui.preview(r2.domElement);
+      await nextFrame();
+    }
+    url=r2.domElement.toDataURL('image/png');
+    note=`${W}×${H} px · ${Math.floor(pt.samples)} samples${stop?' (stopped early)':''}`;
+  } catch(err){
+    console.warn('[Render HD] path tracer failed, using standard HD render', err);
+    scene.environment=env; scene.background=bg; scene.fog=fog;
+    url=rasterHD(W,H); note=`${W}×${H} px · standard render (realistic engine unavailable on this device)`;
+  } finally {
+    scene.environment=env; scene.background=bg; scene.fog=fog;
+    try { pt?.dispose(); } catch {}
+    if (r2){ r2.dispose(); r2.forceContextLoss(); }
+    restore(); hdBusy=false;
+  }
+  showRender(url, `booth-HD-${W}px.png`, note);
+}
+$('hd').onclick = renderHD;
+
+// ---------- ייצוא מודל תלת-ממדי (GLB) ----------
+async function exportGLB(){
+  const btn=$('glb'), label=btn.textContent; btn.textContent='Exporting…'; btn.disabled=true;
+  try {
+    const { GLTFExporter } = await withTimeout(import('three/addons/exporters/GLTFExporter.js'), 30000, 'load exporter');
+    scene.updateMatrixWorld(true);
+    const root=new THREE.Group(); root.name='BoothForge_stand';
+    const stand=boothGroup.clone(true); stand.name='Stand (walls, floor, light fixtures)';
+    const items=itemsGroup.clone(true); items.name='Furniture';
+    items.children.forEach(g=>{ const it=itemById(g.userData.itemId); if(it) g.name=`${CATALOG[it.kind]?.name||it.kind} #${it.id}`; });
+    root.add(stand, items);
+    // הסרת עזרים: תיבות בחירה נסתרות, תוויות ומקורות אור (את התאורה מגדירים בתוכנת הרינדור)
+    const drop=[]; root.traverse(o=>{ if(o!==root && (!o.visible || o.isSprite || o.isLight || o.material===pickMat)) drop.push(o); });
+    drop.forEach(o=>o.parent?.remove(o));
+    const glb=await new GLTFExporter().parseAsync(root, { binary:true, onlyVisible:true, maxTextureSize:4096 });
+    const name=`booth-${state.w}x${state.d}-${state.type}.glb`;
+    download(name, URL.createObjectURL(new Blob([glb], { type:'model/gltf-binary' })));
+    adobeStatus(`3D model exported: <b>${name}</b> (${(glb.byteLength/1048576).toFixed(1)} MB, metres, Y-up). Light sources not included – light it in your render tool.`, 'ok');
+    return glb.byteLength;
+  } catch(err){
+    console.error('[GLB export]', err); adobeStatus('⚠ GLB export failed: '+(err?.message||err), 'warn');
+  } finally { btn.textContent=label; btn.disabled=false; }
+}
+$('glb').onclick = exportGLB;
 $('save').onclick = () => {
   try { localStorage.setItem('boothforge', JSON.stringify(state)); $('save').textContent='Saved ✓'; }
   catch { $('save').textContent='Too big ✕'; adobeStatus('⚠ Project too large for browser storage (big graphics) – use Export JSON instead.', 'warn'); setTimeout(()=>$('save').textContent='Save',2500); return; }
@@ -1121,8 +1266,8 @@ document.querySelectorAll('#views button').forEach(b => b.onclick = () => frame(
 function resize(){ const w=view.clientWidth, h=view.clientHeight; renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix(); }
 new ResizeObserver(resize).observe(view);
 syncInputs(); rebuildAll(); frame('persp'); resize(); renderThumbs();
-renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
-window.__booth = { get state(){ return state; }, setGraphic, graphicTarget, select(id){ selectedId = id; refreshSelection(); }, collides, conflictIds, rotateSel, addLight, deleteSel, duplicateSel, selectLight(id){ selectedLightId = id; selectedId = null; refreshSelection(); },
+renderer.setAnimationLoop(() => { if (hdBusy) return; controls.update(); renderer.render(scene, camera); });
+window.__booth = { get state(){ return state; }, renderHD, exportGLB, setGraphic, graphicTarget, select(id){ selectedId = id; refreshSelection(); }, collides, conflictIds, rotateSel, addLight, deleteSel, duplicateSel, selectLight(id){ selectedLightId = id; selectedId = null; refreshSelection(); },
   // נקודה בעולם (מטרים) → קואורדינטות מסך, לבדיקות גרירה
   toScreen(x, z, y = 0.5){ camera.updateMatrixWorld(); const v = new THREE.Vector3(x, y, z).project(camera), r = renderer.domElement.getBoundingClientRect();
     return { x: Math.round(r.left + (v.x + 1) / 2 * r.width), y: Math.round(r.top + (1 - v.y) / 2 * r.height) }; } }; // debug handle // debug handle
