@@ -1,0 +1,1131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>BoothForge – 3D Exhibition Booth Configurator (POC)</title>
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --line:#2a2f3a; --text:#e8eaf0; --muted:#9aa3b2; --acc:#3b82f6; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font:14px/1.4 system-ui, -apple-system, "Segoe UI", Heebo, sans-serif; }
+  #app { display:flex; height:100%; }
+  #panel { width:320px; min-width:320px; background:var(--panel); border-right:1px solid var(--line); overflow-y:auto; padding:14px 16px 40px; }
+  #view { flex:1; position:relative; }
+  #view canvas { display:block; width:100%; height:100%; touch-action:none; }
+  h1 { font-size:17px; margin:0 0 2px; }
+  .sub { color:var(--muted); font-size:12px; margin-bottom:12px; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin:18px 0 8px; border-top:1px solid var(--line); padding-top:12px; }
+  label { display:flex; justify-content:space-between; align-items:center; gap:8px; margin:6px 0; }
+  select, input[type=text], input[type=number] { background:#0f1218; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:5px 7px; width:150px; }
+  input[type=color] { width:44px; height:28px; border:none; background:none; padding:0; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  button { background:#222836; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:7px 8px; cursor:pointer; font:inherit; font-size:13px; text-align:left; }
+  button:hover { border-color:var(--acc); }
+  button.primary { background:var(--acc); border-color:var(--acc); text-align:center; }
+  button:disabled { opacity:.4; cursor:default; }
+  .price { color:var(--muted); font-size:11px; display:block; }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  td { padding:3px 0; border-bottom:1px dashed var(--line); }
+  td:last-child { text-align:right; white-space:nowrap; }
+  .total td { font-weight:700; font-size:14px; border:none; padding-top:8px; }
+  #hud { position:absolute; left:12px; bottom:12px; background:rgba(15,17,21,.8); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:12px; color:var(--muted); }
+  #views { position:absolute; right:12px; top:12px; display:flex; gap:6px; }
+  #views button { text-align:center; }
+  #sel { color:var(--muted); font-size:12px; min-height:18px; }
+  .row { display:flex; gap:6px; flex-wrap:wrap; }
+  .row button { flex:1; text-align:center; }
+  .gfx { border:1px solid var(--line); border-radius:8px; padding:8px; margin-bottom:6px; }
+  .gfx b { font-size:13px; } .gfx .meta { color:var(--muted); font-size:11px; margin:2px 0 6px; }
+  .gfx .warn { color:#f5a524; } .gfx .ok { color:#3ecf8e; }
+  .gfx .row button { font-size:12px; padding:5px; }
+  /* כרטיסי קטלוג עם תמונה תלת-ממדית ואנימציית ריחוף */
+  button.cat { display:flex; flex-direction:column; gap:2px; padding:6px 8px 8px; transition:transform .15s, border-color .15s, background .15s; }
+  button.cat:hover { transform:translateY(-2px); background:#283044; }
+  button.cat:active { transform:translateY(0) scale(.98); }
+  button.cat .thumb { width:100%; aspect-ratio:3/2; object-fit:contain; border-radius:6px; background:radial-gradient(ellipse at 50% 60%, #3a4252 0%, #1b1f27 75%); transition:transform .2s; }
+  button.cat:hover .thumb { transform:scale(1.06); }
+  .swatches { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .sw { width:28px; height:28px; padding:0; border-radius:50%; border:2px solid var(--line); text-align:center; font-size:11px; font-weight:700; color:#fff; text-shadow:0 0 2px #000; }
+  .sw.on { border-color:#ffb020; box-shadow:0 0 0 2px #ffb02055; }
+  #itemOpts .meta { color:var(--muted); font-size:11px; margin:2px 0 6px; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="app">
+  <aside id="panel">
+    <h1>BoothForge <span style="color:var(--muted);font-weight:400">POC</span></h1>
+    <div class="sub">3D exhibition booth configurator · <b>v1.1</b></div>
+
+    <h2>1 · Stand</h2>
+    <label>Width (m)<select id="w"></select></label>
+    <label>Depth (m)<select id="d"></select></label>
+    <label>Stand type
+      <select id="type">
+        <option value="inline">Inline – 1 open side</option>
+        <option value="corner" selected>Corner – 2 open sides</option>
+        <option value="peninsula">Peninsula – 3 open sides</option>
+        <option value="island">Island – 4 open sides</option>
+      </select>
+    </label>
+    <label>Wall height<select id="h"><option>2.5</option><option selected>3</option><option>4</option></select></label>
+    <label>Show dimensions<input id="dims" type="checkbox" checked /></label>
+
+    <h2>2 · Branding &amp; look</h2>
+    <label>Header text<input id="headerText" type="text" maxlength="28" /></label>
+    <label>Logo <input id="logo" type="file" accept="image/*" style="width:150px;font-size:11px" /></label>
+    <label>Wall color<input id="wallColor" type="color" /></label>
+    <label>Brand color<input id="accent" type="color" /></label>
+    <label>Flooring
+      <select id="floor">
+        <option value="carpetGrey">Carpet – graphite</option>
+        <option value="carpetBlue">Carpet – navy</option>
+        <option value="carpetRed">Carpet – red</option>
+        <option value="wood">Raised floor – oak</option>
+        <option value="white">Raised floor – white gloss</option>
+      </select>
+    </label>
+
+    <h2>3 · Lighting</h2>
+    <label>Fixture type
+      <select id="lightStyle">
+        <option value="arm">Arm spotlights</option>
+        <option value="flood">LED floodlights</option>
+        <option value="track">Track + spot heads</option>
+        <option value="none">No lighting</option>
+      </select>
+    </label>
+    <label>Lights on back wall<select id="lightQty"><option value="auto">Auto (every 1.5 m)</option><option value="custom">Custom (edited)</option></select></label>
+    <label>Also on side walls<input id="lightSides" type="checkbox" /></label>
+    <label>Fixture color
+      <select id="lightColor"><option value="#1a1a1a">Black</option><option value="#f2f2f2">White</option><option value="#b8bcc2">Silver</option></select>
+    </label>
+    <div class="row" style="margin-top:6px"><button id="addLight">＋ Add light</button></div>
+    <div class="sub" style="margin-top:4px">Click a light in 3D to select it, drag it along its wall, or press Del to remove it.</div>
+
+    <h2>4 · Wall graphics</h2>
+    <div id="graphics"></div>
+    <div id="adobeStatus" class="sub" style="min-height:16px"></div>
+    <input id="gfxFile" type="file" accept="image/*" hidden />
+    <details style="margin-top:8px"><summary style="cursor:pointer;color:var(--muted);font-size:12px">Adobe Express settings</summary>
+      <label>Client ID<input id="adobeClient" type="text" placeholder="API key" /></label>
+      <label>App name<input id="adobeApp" type="text" placeholder="credential name" /></label>
+      <div class="sub">From Adobe Developer Console → Embed SDK credential. Needs HTTPS + allow-listed domain.</div>
+    </details>
+
+    <h2>5 · Furniture &amp; equipment</h2>
+    <div class="grid" id="catalog"></div>
+
+    <h2>Selected item</h2>
+    <div id="sel">Click an item in 3D to select · drag to move</div>
+    <div class="row" style="margin-top:6px">
+      <button id="rot" disabled>⟳ Rotate (R)</button>
+      <button id="dup" disabled>⧉ Duplicate</button>
+      <button id="del" disabled>✕ Delete</button>
+    </div>
+    <div id="itemWarn" class="sub" style="color:#f5a524;min-height:0;margin-top:6px"></div>
+    <div id="itemOpts"></div>
+
+    <h2>6 · Quote estimate</h2>
+    <table id="quote"></table>
+    <div class="sub" style="margin-top:6px">Placeholder rates (EUR, excl. space rental &amp; VAT)</div>
+
+    <h2>Project</h2>
+    <div class="row">
+      <button id="shot" class="primary">📷 Render PNG</button>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <button id="save">Save</button><button id="load">Load</button><button id="exportJson">Export JSON</button><button id="reset">Reset</button>
+    </div>
+  </aside>
+
+  <main id="view">
+    <div id="views">
+      <button data-view="persp">3/4</button><button data-view="front">Front</button><button data-view="top">Top</button><button data-view="walk">Visitor</button>
+    </div>
+    <div id="hud"></div>
+  </main>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+
+// ---------- Config / pricing (placeholder rates) ----------
+const RATES = { wallPerM: 95, headerSign: 250, logoPrint: 150, spot: 35, printPerM2: 45,
+  floor: { carpetGrey:12, carpetBlue:12, carpetRed:12, wood:38, white:32 } };
+const FLOORS = { carpetGrey:{c:'#5d626b',r:1}, carpetBlue:{c:'#26406b',r:1}, carpetRed:{c:'#7d2626',r:1},
+  wood:{c:'#b98c5e',r:.55}, white:{c:'#eeeeee',r:.15} };
+
+const CATALOG = {
+  counter: { name:'Reception counter', price:650, size:[1.2,0.5] },
+  table:   { name:'Bistro table + 2 stools', price:180, size:[1.3,0.8] },
+  tv:      { name:'55" screen on stand', price:420, size:[1.3,0.5] },
+  shelf:   { name:'Product display shelf', price:240, size:[1.0,0.4] },
+  sofa:    { name:'Lounge sofa', price:300, size:[1.8,0.85] },
+  plant:   { name:'Plant', price:45, size:[0.5,0.5] },
+  banner:  { name:'Roll-up banner', price:120, size:[0.85,0.3] },
+  storage: { name:'Storage room 1×1 m', price:550, size:[1.0,1.0] },
+  brochure:{ name:'Brochure stand', price:95, size:[0.4,0.35] },
+  bartable:{ name:'High bar table', price:90, size:[0.7,0.7] },
+  meeting: { name:'Meeting table + 4 chairs', price:320, size:[1.3,1.8] },
+  showcase:{ name:'Glass showcase', price:280, size:[0.6,0.6] },
+  totem:   { name:'Digital totem 43"', price:650, size:[0.6,0.4] },
+  armchair:{ name:'Armchair', price:140, size:[0.8,0.8] },
+};
+
+const DEFAULT = { w:6, d:3, h:3, type:'corner', wallColor:'#f2f2f0', accent:'#1f5eff', floor:'carpetGrey',
+  headerText:'YOUR BRAND', dims:true, logo:null, graphics:{},
+  lightStyle:'arm', lightQty:'auto', lightSides:false, lightColor:'#1a1a1a', lights:null,
+  items:[ {id:1,kind:'counter',x:1.5,z:0.9,rot:0}, {id:2,kind:'tv',x:-1.6,z:-1.15,rot:0}, {id:3,kind:'plant',x:2.6,z:-1.1,rot:0} ] };
+
+let state = structuredClone(DEFAULT);
+let nextId = 100;
+let selectedId = null;
+let logoImg = null;
+
+// ---------- Three.js setup ----------
+const view = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({ antialias:true, preserveDrawingBuffer:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+view.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#d9dce2');
+scene.fog = new THREE.Fog('#d9dce2', 25, 60);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
+scene.add(new THREE.HemisphereLight('#ffffff', '#888888', 0.6));
+const sun = new THREE.DirectionalLight('#ffffff', 1.6);
+sun.position.set(6, 12, 8);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left:-10, right:10, top:10, bottom:-10, near:1, far:40 });
+sun.shadow.bias = -0.0005;
+scene.add(sun);
+
+// Hall floor + aisle markings
+const hall = new THREE.Mesh(new THREE.PlaneGeometry(120,120), new THREE.MeshStandardMaterial({ color:'#c4c7cc', roughness:.9 }));
+hall.rotation.x = -Math.PI/2; hall.receiveShadow = true; scene.add(hall);
+
+const boothGroup = new THREE.Group(); scene.add(boothGroup);
+const itemsGroup = new THREE.Group(); scene.add(itemsGroup);
+const selBox = new THREE.Box3Helper(new THREE.Box3(), 0xffb020); selBox.visible = false; scene.add(selBox);
+const dimGroup = new THREE.Group(); scene.add(dimGroup);
+const conflictGroup = new THREE.Group(); scene.add(conflictGroup);
+
+// ---------- Helpers ----------
+const mat = (c, o={}) => new THREE.MeshStandardMaterial({ color:c, roughness:.6, ...o });
+function box(w,h,d,m,x=0,y=0,z=0){ // y = bottom
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), m);
+  mesh.position.set(x, y+h/2, z); mesh.castShadow = mesh.receiveShadow = true; return mesh;
+}
+// קופסה עם פינות מעוגלות (ריפוד, משטחים) – y = תחתית
+function rbox(w,h,d,r,m,x=0,y=0,z=0){
+  const mesh = new THREE.Mesh(new RoundedBoxGeometry(w,h,d,3,Math.min(r, w/2, h/2, d/2)), m);
+  mesh.position.set(x, y+h/2, z); mesh.castShadow = mesh.receiveShadow = true; return mesh;
+}
+// גוון בהיר/כהה יותר מאותו צבע – לכריות ולפרטים
+const shade = (c, amt) => '#' + new THREE.Color(c).lerp(new THREE.Color(amt > 0 ? '#ffffff' : '#000000'), Math.abs(amt)).getHexString();
+function woodLegs(g, xs, zs, h, m, rTop=.022, rBot=.014){ for (const x of xs) for (const z of zs) g.add(cyl(rBot, rTop, h, m, x, 0, z, 12)); }
+function cyl(rt,rb,h,m,x=0,y=0,z=0,seg=24){
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,seg), m);
+  mesh.position.set(x, y+h/2, z); mesh.castShadow = mesh.receiveShadow = true; return mesh;
+}
+function clearGroup(g){ while(g.children.length){ const c=g.children.pop(); c.traverse(o=>{ o.geometry?.dispose(); }); } }
+
+// Canvas texture for branded wall / signs
+function brandTexture(pxW, pxH, { band=true } = {}){
+  const cv = document.createElement('canvas'); cv.width = pxW; cv.height = pxH;
+  const g = cv.getContext('2d');
+  g.fillStyle = state.wallColor; g.fillRect(0,0,pxW,pxH);
+  const bandH = band ? pxH*0.2 : pxH;
+  g.fillStyle = state.accent; g.fillRect(0,0,pxW,bandH);
+  g.fillStyle = '#ffffff'; g.textAlign='center'; g.textBaseline='middle';
+  let fs = bandH*0.5; g.font = `800 ${fs}px system-ui, Heebo, sans-serif`;
+  while (g.measureText(state.headerText).width > pxW*0.9 && fs > 10){ fs -= 4; g.font = `800 ${fs}px system-ui, Heebo, sans-serif`; }
+  g.fillText(state.headerText, pxW/2, bandH/2);
+  if (band && logoImg){
+    const boxW = pxW*0.5, boxH = (pxH-bandH)*0.55;
+    const s = Math.min(boxW/logoImg.width, boxH/logoImg.height);
+    const lw = logoImg.width*s, lh = logoImg.height*s;
+    g.drawImage(logoImg, (pxW-lw)/2, bandH + (pxH-bandH)*0.18, lw, lh);
+  }
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+
+// Which walls each stand type gets (back = -z, left = -x, right = +x)
+function wallsFor(type){
+  return { inline:['back','left','right'], corner:['back','left'], peninsula:['back'], island:[] }[type];
+}
+
+// ---------- Build booth ----------
+function buildBooth(){
+  clearGroup(boothGroup);
+  const { w, d, h } = state;
+  const T = 0.06;
+  const fl = FLOORS[state.floor];
+  const floorH = state.floor.startsWith('carpet') ? 0.015 : 0.06;
+  boothGroup.add(box(w, floorH, d, mat(fl.c, { roughness:fl.r }), 0, 0, 0));
+
+  const wallMat = mat(state.wallColor, { roughness:.85 });
+  const walls = wallsFor(state.type);
+  if (walls.includes('back')){
+    const back = box(w, h, T, wallMat, 0, 0, -d/2 + T/2); boothGroup.add(back);
+    // תמונה מותאמת אישית (Adobe Express / העלאה) גוברת על הגרפיקה האוטומטית
+    const map = graphicImgs.back ? imgTexture(graphicImgs.back, w/h) : brandTexture(1024*w/3, 1024*h/3);
+    const gfx = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map, roughness:.8 }));
+    gfx.position.set(0, h/2, -d/2 + T + 0.002); gfx.receiveShadow = true; boothGroup.add(gfx);
+  }
+  if (walls.includes('left'))  boothGroup.add(box(T, h, d, wallMat, -w/2 + T/2, 0, 0));
+  if (walls.includes('right')) boothGroup.add(box(T, h, d, wallMat,  w/2 - T/2, 0, 0));
+  for (const side of ['left','right']) if (walls.includes(side) && graphicImgs[side]){
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(d, h), new THREE.MeshStandardMaterial({ map: imgTexture(graphicImgs[side], d/h), roughness:.8 }));
+    p.position.set(side==='left' ? -w/2 + T + 0.002 : w/2 - T - 0.002, h/2, 0);
+    p.rotation.y = side==='left' ? Math.PI/2 : -Math.PI/2; p.receiveShadow = true; boothGroup.add(p);
+  }
+
+  // Island / peninsula: hanging brand sign over the stand
+  if (state.type === 'island' || state.type === 'peninsula'){
+    const size = Math.min(w, d) * 0.5;
+    const tex = brandTexture(1024, 256, { band:false });
+    const signMats = [tex,tex,null,null,tex,tex].map(t => t ? new THREE.MeshStandardMaterial({ map:t }) : mat(state.accent));
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(size, size/4, size), signMats);
+    sign.position.set(0, h + 1.2, 0); sign.castShadow = true; boothGroup.add(sign);
+    [-1,1].forEach(s => boothGroup.add(cyl(.005,.005,1.5, mat('#333'), s*size/3, h + 1.2 + size/8, 0, 6)));
+  }
+
+  buildLights();
+  updateHud();
+}
+
+// ---------- Lighting ----------
+// סגנונות גופי תאורה; מחיר לגוף + מחיר למטר מסילה
+const LIGHT_STYLES = {
+  arm:   { name:'Arm spotlights',     each:35 },
+  flood: { name:'LED floodlights',    each:55 },
+  track: { name:'Track spot heads',   each:30, perM:25 },
+  none:  { name:'None',               each:0 },
+};
+const MAX_REAL_LIGHTS = 16; // אור אמיתי עולה בביצועים – מעבר לזה רק הגוף עצמו
+// גיאומטריית קיר: אורך, זווית הנורמל פנימה (θ סביב Y), ומיקום לפי t ∈ [0,1] לאורכו
+function wallInfo(wall){
+  const { w, d } = state;
+  return { back:  { len:w, theta:0,          at: t => [-w/2 + w*t, -d/2] },
+           left:  { len:d, theta: Math.PI/2, at: t => [-w/2, -d/2 + d*t] },
+           right: { len:d, theta:-Math.PI/2, at: t => [ w/2, -d/2 + d*t] } }[wall];
+}
+// כל גוף תאורה הוא אובייקט עצמאי: { id, wall, t }. במצב Auto/מספר הרשימה נוצרת מחדש כשהביתן משתנה;
+// אחרי עריכה ידנית (גרירה/מחיקה/הוספה) המצב הופך ל-'custom' והרשימה נשמרת כמו שהיא
+let nextLightId = 1;
+function autoLights(){
+  const { w } = state, walls = wallsFor(state.type), out = [];
+  const qty = (state.lightQty === 'auto' || state.lightQty === 'custom') ? null : Number(state.lightQty);
+  const count = len => qty ? Math.max(1, Math.round(qty * len / w)) : Math.max(1, Math.round(len / 1.5));
+  const add = (wall, n) => { for (let i = 0; i < n; i++) out.push({ id: nextLightId++, wall, t: (i + .5) / n }); };
+  if (walls.includes('back')) add('back', qty || count(w));
+  if (state.lightSides) ['left','right'].forEach(s => { if (walls.includes(s)) add(s, count(state.d)); });
+  return out;
+}
+function ensureLights(){
+  const sig = [state.type, state.w, state.d, state.lightQty, state.lightSides].join('|');
+  if (!Array.isArray(state.lights) || (state.lightQty !== 'custom' && state.lightsSig !== sig)){ state.lights = autoLights(); state.lightsSig = sig; }
+}
+// רק גופים על קירות שקיימים בסוג הביתן הנוכחי
+const visibleLights = () => (state.lightStyle === 'none' ? [] : (ensureLights(), state.lights.filter(l => wallsFor(state.type).includes(l.wall))));
+const lightById = id => (state.lights || []).find(l => l.id === id);
+function trackSpans(){ // אורך המסילה לכל קיר: מהגוף הראשון לאחרון + 30 ס״מ
+  const by = {}; for (const l of visibleLights()) (by[l.wall] ||= []).push(l.t);
+  return Object.entries(by).map(([wall, ts]) => { const len = wallInfo(wall).len, lo = Math.min(...ts), hi = Math.max(...ts); return { wall, lo, hi, span: (hi - lo) * len + 0.3 }; });
+}
+// t של המרווח הגדול ביותר על הקיר – לשם נוסיף גוף חדש
+function largestGapT(wall){
+  const ts = [0, ...state.lights.filter(l => l.wall === wall).map(l => l.t).sort((a, b) => a - b), 1];
+  let best = 0.5, gap = -1;
+  for (let i = 0; i < ts.length - 1; i++){ const g = ts[i+1] - ts[i]; if (g > gap){ gap = g; best = (ts[i] + ts[i+1]) / 2; } }
+  return best;
+}
+const lightGroups = [];
+const pickMat = new THREE.MeshBasicMaterial();
+function buildLights(){
+  lightGroups.length = 0;
+  const style = state.lightStyle || 'arm'; if (style === 'none') return;
+  const { h } = state, body = mat(state.lightColor || '#1a1a1a', { metalness:.55, roughness:.35 });
+  const glow = new THREE.MeshBasicMaterial({ color:'#fff6e0' });
+  const T = 0.03; // מרכז עובי הקיר
+  let real = 0;
+  // מקור אור אמיתי שמכוון אל הקיר מתחת לגוף
+  const addBeam = (g, lx, ly, lz) => {
+    if (real >= MAX_REAL_LIGHTS) return; real++;
+    const L = new THREE.SpotLight('#fff1d6', 18, 6, 0.55, 0.75, 1.4); L.position.set(lx, ly, lz);
+    const t = new THREE.Object3D(); t.position.set(lx, h * 0.45, 0.02); g.add(L, t); L.target = t;
+  };
+  if (style === 'track'){
+    // מסילה לכל קיר, מהגוף הראשון לאחרון, על שתי זרועות
+    for (const s of trackSpans()){
+      const wi = wallInfo(s.wall), [x, z] = wi.at((s.lo + s.hi) / 2), g = new THREE.Group();
+      g.position.set(x, 0, z); g.rotation.y = wi.theta; boothGroup.add(g);
+      const reach = 0.4, y = h + 0.18;
+      g.add(box(s.span, .035, .035, body, 0, y, T + reach));
+      [-s.span/2 + .1, s.span/2 - .1].forEach(x => { g.add(cyl(.01,.01,.18, body, x, h, T, 8)); const a = cyl(.01,.01,reach, body, 0,0,0, 8); a.rotation.x = Math.PI/2; a.position.set(x, y + .017, T + reach/2); g.add(a); });
+    }
+  }
+  for (const Lt of visibleLights()){
+    {
+      const wi = wallInfo(Lt.wall), [x, z] = wi.at(Lt.t), g = new THREE.Group();
+      g.position.set(x, 0, z); g.rotation.y = wi.theta; g.userData.lightId = Lt.id; boothGroup.add(g); lightGroups.push(g);
+      // תיבת בחירה שקופה – מקלה ללחוץ על גוף קטן
+      const pick = new THREE.Mesh(new THREE.BoxGeometry(.4, .45, .7), pickMat); pick.visible = false; pick.position.set(0, h + .12, .3); g.add(pick);
+      if (style === 'track'){
+        const reach = 0.4, y = h + 0.18;
+        const head = cyl(.03, .042, .12, body, 0,0,0, 16); head.position.set(0, y - .07, T + reach); head.rotation.x = 0.6; g.add(head);
+        const lens = new THREE.Mesh(new THREE.CircleGeometry(.036, 16), glow); lens.position.set(0, y - .125, T + reach - .035); lens.rotation.x = Math.PI/2 + 0.6; g.add(lens);
+        addBeam(g, 0, y - .1, T + reach - .05);
+      } else if (style === 'arm'){
+        // עמוד קצר מעל הקיר, זרוע קדימה וראש מוטה אל הקיר
+        const rise = .3, reach = .45, top = h + rise;
+        g.add(cyl(.012,.012,rise, body, 0, h, T, 8));
+        const a = cyl(.012,.012,reach, body, 0,0,0, 8); a.rotation.x = Math.PI/2; a.position.set(0, top, T + reach/2); g.add(a);
+        const head = cyl(.045,.065,.15, body, 0,0,0, 16); head.position.set(0, top - .05, T + reach); head.rotation.x = 0.7; g.add(head);
+        const lens = new THREE.Mesh(new THREE.CircleGeometry(.058, 20), glow); lens.position.set(0, top - .105, T + reach - .05); lens.rotation.x = Math.PI/2 + 0.7; g.add(lens);
+        addBeam(g, 0, top - .12, T + reach - .06);
+      } else {
+        // פרוז׳קטור LED שטוח על זרוע קצרה
+        const rise = .12, reach = .32, top = h + rise;
+        g.add(cyl(.012,.012,rise, body, 0, h, T, 8));
+        const a = cyl(.012,.012,reach, body, 0,0,0, 8); a.rotation.x = Math.PI/2; a.position.set(0, top, T + reach/2); g.add(a);
+        const head = new THREE.Group(); head.position.set(0, top - .02, T + reach); head.rotation.x = 0.95; g.add(head);
+        head.add(box(.28, .05, .17, body, 0, -.025, 0));
+        const panel = new THREE.Mesh(new THREE.PlaneGeometry(.24, .13), glow); panel.rotation.x = Math.PI/2; panel.position.y = -.027; head.add(panel);
+        addBeam(g, 0, top - .08, T + reach - .05);
+      }
+    }
+  }
+}
+
+// ---------- Wall graphics (upload or Adobe Express) ----------
+const WALL_LABEL = { back:'Back wall', left:'Left wall', right:'Right wall' };
+const graphicImgs = {};
+const wallSize = id => id==='back' ? [state.w, state.h] : [state.d, state.h];
+// cover-fit: ממלא את הקיר וחותך את העודף במרכז, בלי מתיחה
+function imgTexture(img, wallAspect){
+  const t = new THREE.Texture(img); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const ia = img.width / img.height;
+  if (wallAspect){
+    if (ia > wallAspect){ t.repeat.set(wallAspect / ia, 1); t.offset.set((1 - t.repeat.x) / 2, 0); }
+    else { t.repeat.set(1, ia / wallAspect); t.offset.set(0, (1 - t.repeat.y) / 2); }
+  }
+  t.needsUpdate = true; return t;
+}
+function setGraphic(id, src){
+  if (!src){ delete state.graphics[id]; delete graphicImgs[id]; rebuildAll(); return; }
+  const img = new Image();
+  img.onload = () => { state.graphics[id] = src; graphicImgs[id] = img; rebuildAll(); };
+  img.onerror = () => alert('Could not read that image.');
+  img.src = src;
+}
+// איכות הדפסה: dpi בגודל מלא של הקיר, ובדיקת יחס גובה-רוחב
+function printCheck(id){
+  const img = graphicImgs[id]; if (!img) return '';
+  const [ww, hh] = wallSize(id);
+  // כמה מהתמונה נחתך כדי למלא את הקיר
+  const ia = img.width/img.height, wa = ww/hh;
+  const cropPct = Math.round((1 - Math.min(ia, wa) / Math.max(ia, wa)) * 100);
+  // ב-cover-fit הממד הקובע הוא זה שממלא את הקיר במלואו
+  const dpi = Math.round(Math.min(img.width / (ww*1000), img.height / (hh*1000)) * 25.4);
+  const q = dpi < 72 ? `<span class="warn">⚠ ${dpi} dpi – low for print</span>` : `<span class="ok">✓ ${dpi} dpi</span>`;
+  return `${img.width}×${img.height}px · ${q}${cropPct > 5 ? ` · <span class="warn">⚠ ${cropPct}% cropped to fit wall</span>` : ''}`;
+}
+function renderGraphicsUI(){
+  const walls = wallsFor(state.type);
+  const el = document.getElementById('graphics');
+  if (!walls.length){ el.innerHTML = '<div class="sub">Island stands have no walls – use banners, or the hanging sign (MVP).</div>'; return; }
+  el.innerHTML = walls.map(id => {
+    const [ww, hh] = wallSize(id);
+    return `<div class="gfx"><b>${WALL_LABEL[id]}</b> <span class="meta">${ww*1000} × ${hh*1000} mm</span>
+      <div class="meta">${graphicImgs[id] ? printCheck(id) : (id==='back' ? 'Auto graphic (header + logo)' : 'Plain wall')}</div>
+      <div class="row"><button data-gfx="express" data-wall="${id}">✦ Adobe Express</button><button data-gfx="upload" data-wall="${id}">⬆ Upload</button>${graphicImgs[id] ? `<button data-gfx="clear" data-wall="${id}">✕</button>` : ''}</div></div>`;
+  }).join('');
+}
+
+// יעד גרפיקה אחיד: קיר ('back'/'left'/'right') או משטח של פריט ('item:<id>')
+function graphicTarget(key){
+  if (WALL_LABEL[key]) return { label: WALL_LABEL[key], size: wallSize(key), apply: src => setGraphic(key, src) };
+  if (key.startsWith('item:')){
+    const id = Number(key.slice(5)), it = itemById(id), s = it && BRAND_SURFACE[it.kind];
+    if (!s) return null;
+    return { label: s.label, size: [s.w, s.h], apply: src => { if (src) it.graphic = src; else delete it.graphic; buildItems(); renderItemOpts(); } };
+  }
+  return null;
+}
+
+// Adobe Express Embed SDK v4 — נטען רק כשצריך
+let ccPromise = null;
+const adobeCfg = () => { try { return JSON.parse(localStorage.getItem('bf_adobe') || '{}'); } catch { return {}; } };
+// הודעות סטטוס על המסך (alert לא מוצג בכל דפדפן מוטמע)
+function adobeStatus(msg, kind=''){
+  const el = document.getElementById('adobeStatus');
+  el.innerHTML = msg ? `<span class="${kind}">${msg}</span>` : '';
+  console.log('[Adobe Express]', msg.replace(/<[^>]+>/g, ''));
+}
+const withTimeout = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(`${what} timed out after ${ms/1000}s`)), ms))]);
+function getExpress(){
+  const { clientId, appName } = adobeCfg();
+  if (!clientId || !appName) return Promise.reject(new Error('NO_CREDS'));
+  if (!ccPromise) ccPromise = (async () => {
+    if (!window.CCEverywhere){
+      adobeStatus('1/3 Loading Adobe SDK…');
+      await withTimeout(new Promise((res, rej) => {
+        const s = document.createElement('script'); s.src = 'https://cc-embed.adobe.com/sdk/v4/CCEverywhere.js';
+        s.onload = res; s.onerror = () => rej(new Error('SDK script failed to load (network/firewall?)')); document.head.appendChild(s);
+      }), 20000, 'SDK script load');
+    }
+    if (!window.CCEverywhere) throw new Error('SDK loaded but window.CCEverywhere is missing');
+    adobeStatus(`2/3 Initializing with app "${appName}"…`);
+    return withTimeout(window.CCEverywhere.initialize({ clientId, appName, appVersion:{ major:0, minor:1 }, platformCategory:'web' }, { loginMode:'delayed' }), 30000, 'SDK initialize');
+  })().catch(e => { ccPromise = null; throw e; });
+  return ccPromise;
+}
+async function designWithExpress(id){
+  if (!isSecureContext){ adobeStatus('⚠ Page is not HTTPS – open https://localhost:5443', 'warn'); return; }
+  let cc;
+  try { cc = await getExpress(); }
+  catch (e){
+    console.error('[Adobe Express]', e);
+    if (e.message === 'NO_CREDS'){ document.querySelector('details').open = true; adobeStatus('⚠ Enter Client ID and App name below first.', 'warn'); }
+    else adobeStatus('⚠ Could not start: ' + (e.message || e) + ' – check App name matches the Console exactly, and the domain localhost:5443 is allowed.', 'warn');
+    return;
+  }
+  adobeStatus('3/3 Opening editor…');
+  const target = graphicTarget(id); if (!target) return;
+  const [ww, hh] = target.size;
+  const long = 4000; // קנבס בפיקסלים ביחס הקיר; ייצוא ברזולוציית הדפסה – בשלב ה-MVP
+  const width = ww >= hh ? long : Math.round(long * ww / hh), height = ww >= hh ? Math.round(long * hh / ww) : long;
+  try {
+    await cc.editor.create(
+      { canvasSize: { width, height, unit:'px' } },
+      { callbacks: {
+          onLoad: () => adobeStatus('<span class="ok">✓ Editor open</span>'),
+          onCancel: () => adobeStatus(''),
+          onPublish: (intent, p) => {
+            // התיעוד סותר את עצמו: asset כמערך או כאובייקט בודד – תומכים בשניהם
+            console.log('[Adobe Express] publish', { exportButtonId: p?.exportButtonId, assetIsArray: Array.isArray(p?.asset) });
+            const a = Array.isArray(p?.asset) ? p.asset[0] : p?.asset; if (!a){ adobeStatus('⚠ Export returned no image', 'warn'); return; }
+            let src = a.data;
+            if (a.dataType !== 'url' && typeof src === 'string' && !src.startsWith('data:') && !src.startsWith('blob:')) src = `data:${a.fileType || 'image/png'};base64,${src}`;
+            target.apply(src); adobeStatus('<span class="ok">✓ Applied to ' + target.label + '</span>');
+          },
+          onError: e => { console.error('[Adobe Express]', e); adobeStatus('⚠ Editor error: ' + (e?.message || JSON.stringify(e)), 'warn'); },
+      } },
+      // כל כפתור ייצוא חייב style.uiType (נדרש ע״י הוולידטור של SDK v4)
+      [
+        { id:'apply-to-booth', label:'Apply to booth', action:{ target:'publish', outputType:'base64', publishFileType:'image/png' }, style:{ uiType:'button' } },
+        { id:'download', label:'Download', action:{ target:'download' }, style:{ uiType:'button' } },
+      ]
+    );
+  } catch (e){ console.error('[Adobe Express]', e); adobeStatus('⚠ editor.create failed: ' + (e.message || e), 'warn'); }
+}
+
+// ---------- Item finishes & brandable surfaces ----------
+// גימור ברירת מחדל לכל פריט; 'brand' = צבע המותג
+const DEFAULT_FINISH = { counter:'#ffffff', table:'#ffffff', tv:'#333333', shelf:'#ffffff', sofa:'#3a3f48', plant:'#e8e2d6', banner:'#bbbbbb', storage:null,
+  brochure:'#c9ccd1', bartable:'#ffffff', meeting:'#ffffff', showcase:'#ffffff', totem:'#1f1f1f', armchair:'#c8b8a6' };
+const FINISH_SWATCHES = [ ['#ffffff','White'], ['#1f1f1f','Black'], ['#b98c5e','Oak'], ['#8a8f98','Grey'], ['brand','Brand color'] ];
+const FINISH_LABEL = { counter:'Counter body', table:'Table top', tv:'Stand', shelf:'Shelf frame', sofa:'Upholstery', plant:'Pot', banner:'Base', storage:'Walls',
+  brochure:'Frame', bartable:'Table top', meeting:'Table top', showcase:'Plinth', totem:'Housing', armchair:'Upholstery' };
+// משטחים שאפשר למתג: גודל במטרים (לחישוב יחס החיתוך) ומחיר הדפסה
+const BRAND_SURFACE = {
+  counter: { w:1.2,  h:0.55, label:'Counter front graphic', price:60 },
+  tv:      { w:1.2,  h:0.675, label:'Screen content',       price:0 },
+  banner:  { w:0.8,  h:2.0,  label:'Roll-up print',         price:0 },
+  totem:   { w:0.54, h:0.96, label:'Totem screen content',  price:0 },
+};
+const finishOf = it => it.finish === 'brand' ? state.accent : (it.finish || DEFAULT_FINISH[it.kind] || state.wallColor);
+
+// מטמון תמונות לפי src – פריטים משוכפלים חולקים תמונה; טעינה עצלה ובנייה מחדש בסיום
+const imgCache = new Map();
+function cachedImg(src){
+  if (!src) return null;
+  let e = imgCache.get(src);
+  if (!e){ e = { img:new Image(), ready:false }; imgCache.set(src, e); e.img.onload = () => { e.ready = true; buildItems(); renderItemOpts(); }; e.img.src = src; }
+  return e.ready ? e.img : null;
+}
+function surfaceMat(it, opts={}){
+  const img = cachedImg(it.graphic); if (!img) return null;
+  const s = BRAND_SURFACE[it.kind]; const map = imgTexture(img, s.w / s.h);
+  return opts.screen ? new THREE.MeshBasicMaterial({ map, toneMapped:false }) : new THREE.MeshStandardMaterial({ map, roughness:.5, side: opts.side ?? THREE.FrontSide });
+}
+function plane(w, h, m, x, y, z){ const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); p.position.set(x, y, z); p.receiveShadow = true; return p; }
+
+// ---------- Item builders (origin at floor centre, front = +z) ----------
+const BUILDERS = {
+  counter(it){ const g=new THREE.Group(); const body=mat(finishOf(it));
+    // גוף על פס בסיס שקוע, משטח עליון כהה
+    g.add(box(1.14,.06,.44,mat('#111'),0,0,0), rbox(1.2,.94,0.5,.02,body,0,.06,0), rbox(1.26,0.04,0.56,.015,mat('#222',{roughness:.35}),0,1.0,0));
+    const art = surfaceMat(it);
+    g.add(art ? plane(1.2,0.55,art,0,0.525,0.252) : box(1.2,0.55,0.01,mat(state.accent),0,0.25,0.255)); return g; },
+  table(it){ const g=new THREE.Group(); const m=mat('#ddd',{metalness:.5,roughness:.3});
+    g.add(cyl(.35,.35,.03,mat(finishOf(it)),0,1.05,0), cyl(.03,.03,1.05,m), cyl(.25,.25,.02,m));
+    [-.48,.48].forEach(x=>{ g.add(cyl(.17,.17,.06,mat(state.accent),x,.72,0), cyl(.02,.02,.72,m,x), cyl(.18,.18,.02,m,x)); }); return g; },
+  tv(it){ const g=new THREE.Group(); const m=mat(finishOf(it),{metalness:.4});
+    g.add(box(.6,.03,.45,m), box(.08,1.3,.05,m,0,0,-.05));
+    g.add(box(1.23,.71,.05,mat('#0a0a0a',{emissive:new THREE.Color(state.accent).multiplyScalar(.35),roughness:.2}),0,.95,0));
+    const art = surfaceMat(it, { screen:true }); if (art) g.add(plane(1.2,0.675,art,0,1.305,0.027)); return g; },
+  shelf(it){ const g=new THREE.Group(); const m=mat(finishOf(it)), a=mat(state.accent);
+    g.add(box(.03,1.8,.4,m,-.485), box(.03,1.8,.4,m,.485), box(1,1.8,.02,m,0,0,-.19));
+    [0.05,.5,.95,1.4].forEach(y=>{ g.add(box(.94,.025,.38,m,0,y,0)); for(let i=0;i<3;i++) g.add(box(.16,.22,.16,i%2?a:mat('#444'),-.3+i*.3,y+.025,0)); }); return g; },
+  sofa(it){ const g=new THREE.Group(), c=finishOf(it), m=mat(c,{roughness:.95}), cush=mat(shade(c,.12),{roughness:.95}), wood=mat('#6b4f36',{roughness:.6});
+    woodLegs(g, [-.82,.82], [-.32,.32], .14, wood);
+    g.add(rbox(1.8,.22,.83,.05,m,0,.14,0));                                   // בסיס
+    [-.4,.4].forEach(x => g.add(rbox(.78,.13,.6,.05,cush,x,.36,.08)));          // כריות ישיבה
+    const back = rbox(1.8,.46,.17,.06,m,0,.36,-.33); back.rotation.x = -.1; g.add(back);
+    [-.4,.4].forEach(x => { const b = rbox(.76,.36,.13,.06,cush,x,.47,-.2); b.rotation.x = -.14; g.add(b); });
+    [-.82,.82].forEach(x => g.add(rbox(.16,.3,.83,.06,m,x,.36,0)));            // משענות יד
+    const pillow = rbox(.36,.32,.11,.07,mat(state.accent,{roughness:.95}),-.5,.47,-.08); pillow.rotation.set(-.2,.15,.12); g.add(pillow);
+    return g; },
+  plant(it){ const g=new THREE.Group(), pot=mat(finishOf(it),{roughness:.5});
+    g.add(cyl(.2,.15,.45,pot,0,0,0,32), cyl(.215,.215,.04,pot,0,.43,0,32), cyl(.185,.185,.01,mat('#4a3626'),0,.44,0,24));
+    g.add(cyl(.02,.03,.5,mat('#5b4330'),0,.42,0,8));                           // גזע
+    // אשכולות עלים בגדלים וגוונים שונים – מיקומים קבועים כדי שהצמח ייראה זהה בכל בנייה
+    const leaves = [[0,1.02,0,.3,'#3f7d3a'],[.17,.88,.08,.21,'#4d9146'],[-.16,.9,-.06,.22,'#356b31'],[.04,.84,-.18,.19,'#4d9146'],[-.07,1.22,.06,.18,'#5aa352'],[.12,1.12,-.1,.17,'#3f7d3a'],[-.12,.8,.15,.16,'#356b31']];
+    for (const [x,y,z,r,col] of leaves){ const f=new THREE.Mesh(new THREE.IcosahedronGeometry(r,1), mat(col,{flatShading:true,roughness:.8})); f.position.set(x,y,z); f.castShadow=true; g.add(f); }
+    return g; },
+  banner(it){ const g=new THREE.Group(); g.add(box(.85,.08,.25,mat(finishOf(it),{metalness:.6})));
+    let m = surfaceMat(it, { side:THREE.DoubleSide });
+    if (!m){
+      const cv=document.createElement('canvas'); cv.width=256; cv.height=600; const c=cv.getContext('2d');
+      c.fillStyle='#fff'; c.fillRect(0,0,256,600); c.fillStyle=state.accent; c.fillRect(0,0,256,200); c.fillRect(0,540,256,60);
+      c.fillStyle='#fff'; c.font='800 30px system-ui'; c.textAlign='center'; c.fillText(state.headerText.slice(0,14),128,110);
+      if (logoImg){ const s=Math.min(180/logoImg.width,180/logoImg.height); c.drawImage(logoImg,128-logoImg.width*s/2,260,logoImg.width*s,logoImg.height*s); }
+      const t=new THREE.CanvasTexture(cv); t.colorSpace=THREE.SRGBColorSpace;
+      m = new THREE.MeshStandardMaterial({map:t,side:THREE.DoubleSide});
+    }
+    const p=plane(.8,2,m,0,1.08,0); p.castShadow=true; g.add(p); return g; },
+  storage(it){ const g=new THREE.Group(); const m=mat(finishOf(it),{roughness:.85}); const h=state.h;
+    g.add(box(1,h,1,m), box(.8,2.05,.01,mat('#9aa0a8'),0,0,.505), cyl(.015,.015,.12,mat('#222'),.3,1.0,.52,8)); return g; },
+  brochure(it){ const g=new THREE.Group(); const m=mat(finishOf(it),{metalness:.5,roughness:.35});
+    g.add(box(.4,.02,.35,m), box(.38,1.45,.02,m,0,0,-.12));
+    // כיסים מוטים עם עלונים
+    [.25,.6,.95,1.3].forEach(y=>{ const p=box(.34,.03,.12,m,0,y,-.06); g.add(p);
+      const br=box(.2,.28,.01,mat(state.accent),0,y+.02,-.09); br.rotation.x=-.25; g.add(br); }); return g; },
+  bartable(it){ const g=new THREE.Group(); const m=mat('#ddd',{metalness:.5,roughness:.3});
+    g.add(cyl(.35,.35,.03,mat(finishOf(it)),0,1.08,0), cyl(.03,.03,1.08,m), cyl(.25,.25,.02,m)); return g; },
+  meeting(it){ const g=new THREE.Group(); const top=mat(finishOf(it),{roughness:.4}), leg=mat('#8a8f98',{metalness:.6,roughness:.3}), seat=mat(state.accent,{roughness:.9});
+    g.add(rbox(1.2,.035,.8,.012,top,0,.705,0));
+    [[-.52,-.32],[.52,-.32],[-.52,.32],[.52,.32]].forEach(([x,z])=>g.add(cyl(.02,.02,.705,leg,x,0,z,12)));
+    // כיסאות: מושב ומשענת מעוגלים, משענת מוטה, רגלי מתכת דקות
+    [-1,1].forEach(side=>[-.3,.3].forEach(x=>{ const z=side*.64;
+      g.add(rbox(.44,.06,.44,.025,seat,x,.42,z));
+      const back = rbox(.42,.36,.045,.02,seat,x,.5,z+side*.2); back.rotation.x = side*.12; g.add(back);
+      [[-.18,-.18],[.18,-.18],[-.18,.18],[.18,.18]].forEach(([lx,lz])=>g.add(cyl(.011,.011,.42,leg,x+lx,0,z+lz,8))); })); return g; },
+  showcase(it){ const g=new THREE.Group();
+    g.add(box(.6,.9,.6,mat(finishOf(it)),0,0,0));
+    const glass=new THREE.Mesh(new THREE.BoxGeometry(.56,.5,.56), new THREE.MeshPhysicalMaterial({ color:'#e6f2ff', transparent:true, opacity:.22, roughness:0, metalness:0 }));
+    glass.position.set(0,1.15,0); g.add(glass);
+    const prod=new THREE.Mesh(new THREE.TorusKnotGeometry(.09,.03,64,8), mat(state.accent,{metalness:.6,roughness:.25})); prod.position.set(0,1.08,0); prod.castShadow=true; g.add(prod); return g; },
+  totem(it){ const g=new THREE.Group(); const m=mat(finishOf(it),{metalness:.3,roughness:.4});
+    g.add(box(.6,.04,.4,m), box(.6,1.9,.12,m,0,.04,0));
+    const art=surfaceMat(it,{screen:true});
+    g.add(plane(.54,.96, art || mat('#0a0a0a',{emissive:new THREE.Color(state.accent).multiplyScalar(.35),roughness:.2}), 0,1.3,.061)); return g; },
+  armchair(it){ const g=new THREE.Group(), c=finishOf(it), m=mat(c,{roughness:.95}), cush=mat(shade(c,.14),{roughness:.95}), wood=mat('#8b6a4a',{roughness:.55});
+    // רגלי עץ מתחדדות, בסיס מעוגל, כרית מושב, משענת מוטה עם כרית, משענות יד רכות
+    woodLegs(g, [-.31,.31], [-.29,.29], .17, wood);
+    g.add(rbox(.78,.2,.76,.06,m,0,.17,0));
+    g.add(rbox(.54,.12,.58,.05,cush,0,.36,.07));
+    const back = rbox(.78,.48,.15,.07,m,0,.36,-.31); back.rotation.x = -.14; g.add(back);
+    const bc = rbox(.54,.36,.11,.06,cush,0,.47,-.2); bc.rotation.x = -.18; g.add(bc);
+    [-.33,.33].forEach(x => g.add(rbox(.12,.26,.74,.055,m,x,.36,.01)));
+    return g; },
+};
+
+function footprint(it){ const [a,b]=CATALOG[it.kind].size; return (it.rot%180===0) ? [a,b] : [b,a]; }
+// ---------- Collision ----------
+// גבולות הרצפה הפנויה – פחות עובי הקיר בצדדים שיש בהם קיר
+const WALL_T = 0.06;
+function bounds(){
+  const { w, d } = state, walls = wallsFor(state.type);
+  return { x1: -w/2 + (walls.includes('left') ? WALL_T : 0), x2: w/2 - (walls.includes('right') ? WALL_T : 0),
+           z1: -d/2 + (walls.includes('back') ? WALL_T : 0), z2: d/2 };
+}
+function clampXZ(it, x, z){
+  const [fw, fd] = footprint(it), b = bounds();
+  return { x: Math.min(b.x2 - fw/2, Math.max(b.x1 + fw/2, x)), z: Math.min(b.z2 - fd/2, Math.max(b.z1 + fd/2, z)) };
+}
+function clampItem(it){ const p = clampXZ(it, it.x, it.z); it.x = p.x; it.z = p.z; }
+// הסיבובים הם בכפולות של 90°, לכן מלבן מיושר-צירים מדויק
+function rectOf(it, x = it.x, z = it.z){ const [fw, fd] = footprint(it); return { x1:x-fw/2, x2:x+fw/2, z1:z-fd/2, z2:z+fd/2 }; }
+const overlaps = (a, b, e = 0.001) => a.x1 < b.x2 - e && a.x2 > b.x1 + e && a.z1 < b.z2 - e && a.z2 > b.z1 + e;
+function collides(it, x = it.x, z = it.z){ const r = rectOf(it, x, z); return state.items.some(o => o !== it && overlaps(r, rectOf(o))); }
+// המקום הפנוי הקרוב ביותר לנקודה (x0,z0), ברשת של 5 ס״מ; null אם אין מקום
+function findFreeSpot(it, x0, z0){
+  const [fw, fd] = footprint(it), b = bounds(), step = 0.05, c = [];
+  for (let x = b.x1 + fw/2; x <= b.x2 - fw/2 + 1e-6; x += step)
+    for (let z = b.z1 + fd/2; z <= b.z2 - fd/2 + 1e-6; z += step) c.push([x, z, (x-x0)**2 + (z-z0)**2]);
+  c.sort((a, b) => a[2] - b[2]);
+  for (const [x, z] of c) if (!collides(it, x, z)) return { x: +x.toFixed(3), z: +z.toFixed(3) };
+  return null;
+}
+function conflictIds(){
+  const ids = new Set();
+  for (let i = 0; i < state.items.length; i++) for (let j = i + 1; j < state.items.length; j++)
+    if (overlaps(rectOf(state.items[i]), rectOf(state.items[j]))){ ids.add(state.items[i].id); ids.add(state.items[j].id); }
+  return ids;
+}
+let warnTimer;
+function itemWarn(msg){ const el = document.getElementById('itemWarn'); el.textContent = msg; clearTimeout(warnTimer); if (msg) warnTimer = setTimeout(() => el.textContent = '', 4000); }
+
+function buildItems(){
+  clearGroup(itemsGroup);
+  for (const it of state.items){
+    clampItem(it);
+    const g = BUILDERS[it.kind](it);
+    g.position.set(it.x, state.floor.startsWith('carpet') ? .015 : .06, it.z);
+    g.rotation.y = THREE.MathUtils.degToRad(it.rot);
+    g.userData.itemId = it.id;
+    itemsGroup.add(g);
+  }
+  refreshSelection(); renderQuote(); updateHud();
+}
+
+function rebuildAll(){ buildBooth(); buildItems(); renderGraphicsUI(); }
+
+// ---------- Selection & dragging ----------
+const ray = new THREE.Raycaster(); const ndc = new THREE.Vector2();
+const floorPlane = new THREE.Plane(new THREE.Vector3(0,1,0), 0);
+let drag = null;
+
+function setNdc(e){ camera.updateMatrixWorld(); const r = renderer.domElement.getBoundingClientRect(); ndc.set(((e.clientX-r.left)/r.width)*2-1, -((e.clientY-r.top)/r.height)*2+1); ray.setFromCamera(ndc, camera); }
+function itemById(id){ return state.items.find(i=>i.id===id); }
+function groupById(id){ return itemsGroup.children.find(g=>g.userData.itemId===id); }
+
+let selectedLightId = null; // בחירה של גוף תאורה – נפרדת מבחירת פריט
+const lightGroupById = id => lightGroups.find(g => g.userData.lightId === id);
+const WALL_NAME = { back:'back wall', left:'left wall', right:'right wall' };
+function refreshSelection(){
+  const lg = selectedLightId != null ? lightGroupById(selectedLightId) : null;
+  const g = lg || groupById(selectedId);
+  selBox.visible = !!g; if (g) selBox.box.setFromObject(g);
+  const it = itemById(selectedId), L = lg && lightById(selectedLightId);
+  document.getElementById('sel').textContent =
+    L  ? `${LIGHT_STYLES[state.lightStyle].name.replace(/s$/, '')} · ${WALL_NAME[L.wall]} · ${(L.t * wallInfo(L.wall).len).toFixed(2)} m from corner` :
+    it ? `${CATALOG[it.kind].name} · ${it.x.toFixed(2)}, ${it.z.toFixed(2)} m · ${it.rot}°` : 'Click an item or light in 3D to select · drag to move';
+  document.getElementById('rot').disabled = !it;
+  ['dup','del'].forEach(id => document.getElementById(id).disabled = !(it || L));
+  const key = L ? 'L' + L.id : selectedId;
+  if (optsFor !== key) renderItemOpts(); // לא לבנות מחדש בזמן גרירה או בחירת צבע
+  updateDims(); updateConflicts();
+}
+
+// סימון אדום על הרצפה לפריטים חופפים + הודעה בשורת המצב
+const conflictMat = new THREE.MeshBasicMaterial({ color:'#e03131', transparent:true, opacity:.45, depthTest:false });
+function updateConflicts(){
+  conflictGroup.children.forEach(m => m.geometry.dispose()); conflictGroup.clear();
+  const ids = conflictIds();
+  for (const id of ids){
+    const it = itemById(id), r = rectOf(it);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(r.x2 - r.x1, r.z2 - r.z1), conflictMat);
+    m.rotation.x = -Math.PI/2; m.position.set(it.x, 0.08, it.z); m.renderOrder = 997; conflictGroup.add(m);
+  }
+  updateHud(ids.size);
+}
+
+// ---------- Dimensions ----------
+const V = (x,y,z) => new THREE.Vector3(x,y,z);
+const fmtM = v => `${v.toFixed(2)} m`, fmtCm = v => `${Math.round(v*100)} cm`;
+function clearDims(){
+  dimGroup.traverse(o => { o.geometry?.dispose(); if (o.material){ o.material.map?.dispose(); o.material.dispose(); } });
+  dimGroup.clear();
+}
+function labelSprite(text, color){
+  const fs = 44, pad = 16, cv = document.createElement('canvas'), g = cv.getContext('2d');
+  g.font = `700 ${fs}px system-ui, sans-serif`;
+  const w = Math.ceil(g.measureText(text).width) + pad*2, h = fs + pad; cv.width = w; cv.height = h;
+  g.font = `700 ${fs}px system-ui, sans-serif`; g.fillStyle = 'rgba(255,255,255,.92)';
+  g.beginPath(); g.roundRect(0, 0, w, h, 12); g.fill();
+  g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, w/2, h/2 + 2);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map:tex, depthTest:false, transparent:true }));
+  const sh = 0.26; sp.scale.set(sh*w/h, sh, 1); sp.renderOrder = 999; return sp;
+}
+// קו מידה עם סימוני קצה ותווית באמצע; tick = כיוון סימוני הקצה
+function dimLine(a, b, text, tick, color='#1b1f27'){
+  const t = tick.clone().multiplyScalar(0.12);
+  const geo = new THREE.BufferGeometry().setFromPoints([a, b, a.clone().add(t), a.clone().sub(t), b.clone().add(t), b.clone().sub(t)]);
+  const line = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color, depthTest:false, transparent:true }));
+  line.renderOrder = 998; dimGroup.add(line);
+  const s = labelSprite(text, color); s.position.copy(a).add(b).multiplyScalar(0.5); s.position.y += 0.15; dimGroup.add(s);
+}
+function updateDims(){
+  clearDims(); if (state.dims === false) return;
+  const { w, d, h } = state, y = 0.03, off = 0.45;
+  dimLine(V(-w/2,y,d/2+off), V(w/2,y,d/2+off), fmtM(w), V(0,0,1));
+  dimLine(V(w/2+off,y,-d/2), V(w/2+off,y,d/2), fmtM(d), V(1,0,0));
+  if (wallsFor(state.type).length) dimLine(V(-w/2-0.3,0,-d/2), V(-w/2-0.3,h,-d/2), fmtM(h), V(1,0,0));
+  // גוף תאורה נבחר: מרחק מפינת הקיר, לאורך החלק העליון של הקיר
+  const Lsel = selectedLightId != null && lightById(selectedLightId);
+  if (Lsel){
+    const wi = wallInfo(Lsel.wall), [x0, z0] = wi.at(0), [x1, z1] = wi.at(Lsel.t);
+    const n = Lsel.wall === 'back' ? [0, .12] : Lsel.wall === 'left' ? [.12, 0] : [-.12, 0];
+    if (Lsel.t * wi.len > 0.01) dimLine(V(x0 + n[0], h + .05, z0 + n[1]), V(x1 + n[0], h + .05, z1 + n[1]), fmtM(Lsel.t * wi.len), V(0,1,0), '#d9480f');
+    return;
+  }
+  const it = itemById(selectedId), grp = groupById(selectedId); if (!it || !grp) return;
+  const [fw, fd] = footprint(it), c = '#d9480f';
+  const L = it.x - fw/2, R = it.x + fw/2, F = it.z + fd/2, B = it.z - fd/2;
+  // מרחק לקצה הקרוב בכל ציר – כדי לראות אם יש מעבר
+  // מודדים עד הפנים הפנימיות של הקיר (לא עד קצה הביתן)
+  const bd = bounds();
+  const toLeft = L - bd.x1, toRight = bd.x2 - R, toFront = bd.z2 - F, toBack = B - bd.z1;
+  if (toLeft <= toRight){ if (toLeft > 0.01) dimLine(V(bd.x1,y,it.z), V(L,y,it.z), fmtCm(toLeft), V(0,0,1), c); }
+  else if (toRight > 0.01) dimLine(V(R,y,it.z), V(bd.x2,y,it.z), fmtCm(toRight), V(0,0,1), c);
+  if (toFront <= toBack){ if (toFront > 0.01) dimLine(V(it.x,y,F), V(it.x,y,bd.z2), fmtCm(toFront), V(1,0,0), c); }
+  else if (toBack > 0.01) dimLine(V(it.x,y,bd.z1), V(it.x,y,B), fmtCm(toBack), V(1,0,0), c);
+  const top = new THREE.Box3().setFromObject(grp).max.y;
+  const s = labelSprite(`${Math.round(fw*100)} × ${Math.round(fd*100)} cm`, c); s.position.set(it.x, top + 0.3, it.z); dimGroup.add(s);
+}
+
+// פאנל אפשרויות לפריט הנבחר: גימור + מיתוג
+let optsFor = undefined;
+function renderItemOpts(){
+  const el = document.getElementById('itemOpts');
+  if (selectedLightId != null){
+    optsFor = 'L' + selectedLightId;
+    el.innerHTML = `<div class="meta" style="margin-top:8px">Drag along the wall to move · Del to remove · Duplicate adds one in the largest gap.<br>Fixture type and color for all lights: section 2c.</div>`;
+    return;
+  }
+  optsFor = selectedId;
+  const it = itemById(selectedId);
+  if (!it){ el.innerHTML = ''; return; }
+  const cur = it.finish || 'default';
+  const sw = [['default','Default'], ...FINISH_SWATCHES].map(([v, name]) => {
+    const bg = v === 'default' ? (DEFAULT_FINISH[it.kind] || state.wallColor) : v === 'brand' ? state.accent : v;
+    return `<button class="sw${cur===v?' on':''}" data-finish="${v}" title="${name}" style="background:${bg}">${v==='default'?'↺':v==='brand'?'B':''}</button>`;
+  }).join('');
+  const custom = cur.startsWith('#') && !FINISH_SWATCHES.some(s => s[0] === cur) ? cur : finishOf(it);
+  let html = `<div class="meta" style="margin-top:8px">${FINISH_LABEL[it.kind]}</div>
+    <div class="swatches">${sw}<input type="color" id="finishPick" value="${custom}" title="Custom color" /></div>`;
+  const s = BRAND_SURFACE[it.kind];
+  if (s){
+    const img = cachedImg(it.graphic);
+    const crop = img ? Math.round((1 - Math.min(img.width/img.height, s.w/s.h) / Math.max(img.width/img.height, s.w/s.h)) * 100) : 0;
+    html += `<div class="gfx" style="margin-top:8px"><b>${s.label}</b> <span class="meta">${s.w*1000} × ${s.h*1000} mm</span>
+      <div class="meta">${it.graphic ? (img ? `${img.width}×${img.height}px${crop>5?` · <span class="warn">⚠ ${crop}% cropped</span>`:''}` : 'loading…') : 'Default (brand color)'}</div>
+      <div class="row"><button data-gfx="express" data-wall="item:${it.id}">✦ Adobe Express</button><button data-gfx="upload" data-wall="item:${it.id}">⬆ Upload</button>${it.graphic ? `<button data-gfx="clear" data-wall="item:${it.id}">✕</button>` : ''}</div></div>`;
+  }
+  el.innerHTML = html;
+}
+
+// Registered BEFORE OrbitControls so we can disable orbiting while dragging an item
+renderer.domElement.addEventListener('pointerdown', e => {
+  setNdc(e);
+  const hit = ray.intersectObjects([...itemsGroup.children, ...lightGroups], true)[0];
+  if (!hit){ selectedId = null; selectedLightId = null; refreshSelection(); return; }
+  let o = hit.object; while (o && o.userData.itemId === undefined && o.userData.lightId === undefined) o = o.parent;
+  if (o.userData.lightId !== undefined){
+    // גוף תאורה: גרירה לאורך הקיר בלבד
+    selectedLightId = o.userData.lightId; selectedId = null; drag = { light: selectedLightId };
+    controls.enabled = false; try { renderer.domElement.setPointerCapture(e.pointerId); } catch {}
+    refreshSelection(); return;
+  }
+  selectedLightId = null;
+  selectedId = o.userData.itemId;
+  const it = itemById(selectedId); const p = new THREE.Vector3(); ray.ray.intersectPlane(floorPlane, p);
+  drag = { id:selectedId, dx: it.x - p.x, dz: it.z - p.z };
+  controls.enabled = false; try { renderer.domElement.setPointerCapture(e.pointerId); } catch {}
+  refreshSelection();
+});
+renderer.domElement.addEventListener('pointermove', e => {
+  if (!drag) return; setNdc(e);
+  if (drag.light != null){
+    // חיתוך עם מישור בגובה ראש הקיר והטלה על קו הקיר; הצמדה ל-5 ס״מ
+    const L = lightById(drag.light), wi = wallInfo(L.wall), q = new THREE.Vector3();
+    if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0), -state.h), q)) return;
+    const along = L.wall === 'back' ? q.x + state.w/2 : q.z + state.d/2;
+    const pos = Math.min(wi.len - .1, Math.max(.1, Math.round(along / .05) * .05));
+    if (Math.abs(pos - L.t * wi.len) < 1e-6) return;
+    L.t = pos / wi.len; markLightsCustom();
+    const g = lightGroupById(L.id), [x, z] = wi.at(L.t); g.position.x = x; g.position.z = z; drag.moved = true;
+    refreshSelection(); return;
+  }
+  const p = new THREE.Vector3(); if (!ray.ray.intersectPlane(floorPlane, p)) return;
+  const it = itemById(drag.id); const snap = v => Math.round(v/0.05)*0.05;
+  const want = clampXZ(it, snap(p.x + drag.dx), snap(p.z + drag.dz));
+  // אם הפריט כבר חופף (למשל אחרי הקטנת הביתן) – תנועה חופשית כדי שאפשר יהיה לחלץ אותו
+  if (collides(it) || !collides(it, want.x, want.z)){ it.x = want.x; it.z = want.z; }
+  else {
+    // החלקה לאורך המכשול: קודם רק בציר X, אחר כך רק בציר Z
+    const onlyX = clampXZ(it, want.x, it.z), onlyZ = clampXZ(it, it.x, want.z);
+    if (!collides(it, onlyX.x, it.z)) it.x = onlyX.x;
+    else if (!collides(it, it.x, onlyZ.z)) it.z = onlyZ.z;
+  }
+  const g = groupById(it.id); g.position.x = it.x; g.position.z = it.z; refreshSelection();
+});
+const endDrag = () => {
+  if (!drag) return;
+  const movedLight = drag.light != null && drag.moved;
+  drag = null; controls.enabled = true;
+  if (movedLight){ buildBooth(); refreshSelection(); renderQuote(); } // מסילה ומחיר מתעדכנים בסוף הגרירה
+};
+// עריכה ידנית של גוף תאורה: מעבר למצב Custom כדי שהרשימה לא תיווצר מחדש
+function markLightsCustom(){
+  if (state.lightQty !== 'custom'){ state.lightQty = 'custom'; document.getElementById('lightQty').value = 'custom'; }
+}
+function addLight(wall){
+  ensureLights();
+  const walls = wallsFor(state.type);
+  wall = wall && walls.includes(wall) ? wall : ['back','left','right'].find(w => walls.includes(w));
+  if (!wall){ itemWarn('⚠ This stand type has no walls to mount lights on.'); return; }
+  if (state.lightStyle === 'none'){ state.lightStyle = 'arm'; document.getElementById('lightStyle').value = 'arm'; }
+  const L = { id: nextLightId++, wall, t: largestGapT(wall) }; state.lights.push(L); markLightsCustom();
+  selectedLightId = L.id; selectedId = null; buildBooth(); refreshSelection(); renderQuote();
+}
+renderer.domElement.addEventListener('pointerup', endDrag);
+renderer.domElement.addEventListener('pointercancel', endDrag);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.maxPolarAngle = Math.PI/2 - 0.05; controls.minDistance = 2; controls.maxDistance = 40;
+
+function rotateSel(){
+  const it = itemById(selectedId); if (!it) return;
+  const old = { rot: it.rot, x: it.x, z: it.z };
+  it.rot = (it.rot + 90) % 360; clampItem(it);
+  if (collides(it)){
+    // אחרי סיבוב אין מקום – מזיזים למקום הפנוי הקרוב, ואם אין – מבטלים
+    const s = findFreeSpot(it, it.x, it.z);
+    if (s){ it.x = s.x; it.z = s.z; itemWarn('Moved slightly to make room for the rotation.'); }
+    else { Object.assign(it, old); itemWarn('⚠ Not enough room to rotate here.'); }
+  }
+  buildItems();
+}
+function deleteSel(){
+  if (selectedLightId != null){
+    state.lights = state.lights.filter(l => l.id !== selectedLightId); markLightsCustom();
+    selectedLightId = null; buildBooth(); refreshSelection(); renderQuote(); return;
+  }
+  if(selectedId==null) return; state.items=state.items.filter(i=>i.id!==selectedId); selectedId=null; buildItems(); }
+function placeNew(it, x0, z0){
+  state.items.push(it);
+  const s = findFreeSpot(it, x0, z0);
+  if (s){ it.x = s.x; it.z = s.z; } else itemWarn('⚠ No free space left – the item overlaps. Enlarge the stand or remove items.');
+  selectedId = it.id; buildItems();
+}
+function duplicateSel(){
+  if (selectedLightId != null){ addLight(lightById(selectedLightId)?.wall); return; }
+  const it=itemById(selectedId); if(!it) return; placeNew({...it,id:nextId++}, it.x+.4, it.z+.4); }
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.key==='r'||e.key==='R') rotateSel();
+  if (e.key==='Delete'||e.key==='Backspace') deleteSel();
+});
+
+// ---------- Quote ----------
+function quoteLines(){
+  const { w, d, h } = state; const lines = [];
+  const area = w*d;
+  lines.push([`Flooring ${area} m²`, area*RATES.floor[state.floor]]);
+  const walls = wallsFor(state.type);
+  const wallLen = (walls.includes('back')?w:0) + (walls.includes('left')?d:0) + (walls.includes('right')?d:0);
+  if (wallLen) lines.push([`Walls ${wallLen} m × ${h} m`, wallLen*RATES.wallPerM*(h/2.5)]);
+  // הגרפיקה האוטומטית (כותרת + לוגו) מחויבת רק כשהיא באמת מוצגת: על קיר אחורי בלי גרפיקה מותאמת, או על השלט התלוי
+  const autoBack = walls.includes('back') && !graphicImgs.back;
+  const hangingSign = state.type==='island' || state.type==='peninsula';
+  if (autoBack || hangingSign) lines.push(['Brand graphics / header', RATES.headerSign + (logoImg && autoBack ? RATES.logoPrint : 0)]);
+  if (state.type==='island' || state.type==='peninsula') lines.push(['Hanging sign + rigging', 480]);
+  const gfxArea = Object.keys(graphicImgs).filter(id => walls.includes(id)).reduce((s,id) => { const [a,b]=wallSize(id); return s+a*b; }, 0);
+  if (gfxArea) lines.push([`Custom wall graphics ${gfxArea} m²`, gfxArea*RATES.printPerM2]);
+  const ls = LIGHT_STYLES[state.lightStyle || 'arm'];
+  if (ls.each){
+    const n = visibleLights().length;
+    if (n) lines.push([`${ls.name} × ${n}`, n * ls.each]);
+    if (ls.perM && n){ const m = trackSpans().reduce((s, x) => s + x.span, 0); lines.push([`Lighting track ${m.toFixed(1)} m`, m * ls.perM]); }
+  }
+  const counts = {}; state.items.forEach(i => counts[i.kind]=(counts[i.kind]||0)+1);
+  for (const k in counts) lines.push([`${CATALOG[k].name} × ${counts[k]}`, counts[k]*CATALOG[k].price]);
+  // הדפסה מותאמת על רהיטים (למשל חזית דלפק)
+  const branded = state.items.filter(i => i.graphic && BRAND_SURFACE[i.kind]?.price);
+  if (branded.length) lines.push([`Custom furniture graphics × ${branded.length}`, branded.reduce((s,i) => s + BRAND_SURFACE[i.kind].price, 0)]);
+  return lines;
+}
+function renderQuote(){
+  const lines = quoteLines(); const total = lines.reduce((s,l)=>s+l[1],0);
+  const fmt = n => '€' + Math.round(n).toLocaleString('en');
+  document.getElementById('quote').innerHTML = lines.map(l=>`<tr><td>${l[0]}</td><td>${fmt(l[1])}</td></tr>`).join('') + `<tr class="total"><td>Total</td><td>${fmt(total)}</td></tr>`;
+}
+let lastConflicts = 0;
+function updateHud(conflicts = lastConflicts){
+  lastConflicts = conflicts;
+  const warn = conflicts ? `<b style="color:#ff6b6b">⚠ ${conflicts} items overlap (red) – drag them apart</b>   |   ` : '';
+  document.getElementById('hud').innerHTML = `${warn}${state.w} × ${state.d} m · ${state.w*state.d} m² · ${state.type} · ${state.items.length} items   |   drag item = move · R = rotate · Del = delete · drag empty = orbit`;
+}
+
+// ---------- UI wiring ----------
+const $ = id => document.getElementById(id);
+for (let i=2;i<=12;i++) $('w').add(new Option(i,i));
+for (let i=2;i<=10;i++) $('d').add(new Option(i,i));
+const catEl = $('catalog');
+for (const k in CATALOG){
+  const b = document.createElement('button'); b.className = 'cat';
+  b.innerHTML = `<img class="thumb" data-kind="${k}" alt="" /><span>${CATALOG[k].name}</span><span class="price">€${CATALOG[k].price}</span>`;
+  b.onclick = () => placeNew({ id:nextId++, kind:k, x:0, z:0, rot:0 }, 0, 0);
+  catEl.appendChild(b);
+}
+// ---------- Catalog thumbnails ----------
+// רנדרר קטן נפרד שמצלם כל פריט מזווית 3/4 – אותם builders כמו בסצנה, כך שהתמונה תמיד תואמת
+const thumbR = new THREE.WebGLRenderer({ antialias:true, alpha:true, preserveDrawingBuffer:true });
+thumbR.setPixelRatio(2); thumbR.setSize(150, 100, false);
+thumbR.outputColorSpace = THREE.SRGBColorSpace; thumbR.toneMapping = THREE.ACESFilmicToneMapping;
+const thumbScene = new THREE.Scene();
+thumbScene.environment = new THREE.PMREMGenerator(thumbR).fromScene(new RoomEnvironment(), 0.04).texture;
+thumbScene.add(new THREE.HemisphereLight('#ffffff', '#888888', .7));
+const thumbSun = new THREE.DirectionalLight('#ffffff', 1.6); thumbSun.position.set(3, 5, 4); thumbScene.add(thumbSun);
+const thumbCam = new THREE.PerspectiveCamera(28, 1.5, .05, 60);
+function renderThumbs(){
+  const dir = new THREE.Vector3(.62, .48, .9).normalize();
+  for (const img of document.querySelectorAll('img.thumb')){
+    const g = BUILDERS[img.dataset.kind]({ id:-1, kind:img.dataset.kind });
+    thumbScene.add(g);
+    const bb = new THREE.Box3().setFromObject(g), c = bb.getCenter(new THREE.Vector3()), r = bb.getSize(new THREE.Vector3()).length() / 2;
+    thumbCam.position.copy(c).addScaledVector(dir, r / Math.sin(THREE.MathUtils.degToRad(14)) * .95); thumbCam.lookAt(c);
+    thumbR.render(thumbScene, thumbCam);
+    img.src = thumbR.domElement.toDataURL('image/png');
+    thumbScene.remove(g); g.traverse(o => { o.geometry?.dispose(); });
+  }
+}
+let thumbTimer; const scheduleThumbs = () => { clearTimeout(thumbTimer); thumbTimer = setTimeout(renderThumbs, 350); };
+
+function syncInputs(){
+  $('w').value=state.w; $('d').value=state.d; $('h').value=state.h; $('type').value=state.type;
+  $('headerText').value=state.headerText; $('wallColor').value=state.wallColor; $('accent').value=state.accent;
+  $('floor').value=state.floor; $('dims').checked = state.dims !== false;
+  $('lightStyle').value = state.lightStyle; $('lightQty').value = String(state.lightQty); $('lightSides').checked = !!state.lightSides; $('lightColor').value = state.lightColor;
+}
+const bind = (id, key, parse=v=>v) => $(id).addEventListener('input', e => {
+  state[key] = parse(e.target.type==='checkbox' ? e.target.checked : e.target.value); rebuildAll();
+  if (key==='w'||key==='d') frame('persp');
+});
+bind('w','w',Number); bind('d','d',Number); bind('h','h',Number); bind('type','type');
+bind('headerText','headerText'); bind('wallColor','wallColor'); bind('accent','accent'); bind('floor','floor'); bind('dims','dims');
+for (let i = 1; i <= 12; i++) $('lightQty').add(new Option(i, i));
+// התמונות בקטלוג משתמשות בצבע המותג ובצבע הקיר – מרעננים כשהם משתנים
+['accent','wallColor','headerText','h'].forEach(id => $(id).addEventListener('input', scheduleThumbs));
+bind('lightStyle','lightStyle'); bind('lightQty','lightQty'); bind('lightSides','lightSides'); bind('lightColor','lightColor');
+
+function setLogo(dataUrl){
+  state.logo = dataUrl;
+  if (!dataUrl){ logoImg = null; rebuildAll(); return; }
+  const img = new Image(); img.onload = () => { logoImg = img; rebuildAll(); }; img.src = dataUrl;
+}
+$('logo').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return;
+  const r = new FileReader(); r.onload = () => setLogo(r.result); r.readAsDataURL(f);
+});
+
+// כפתורי גרפיקת קירות
+let gfxTarget = null;
+// אותו טיפול לכפתורי הקירות ולכפתורי הפריט הנבחר
+function onGfxClick(e){
+  const b = e.target.closest('button[data-gfx]'); if (!b) return;
+  const id = b.dataset.wall;
+  if (b.dataset.gfx === 'upload'){ gfxTarget = id; $('gfxFile').value = ''; $('gfxFile').click(); }
+  if (b.dataset.gfx === 'express') designWithExpress(id);
+  if (b.dataset.gfx === 'clear') graphicTarget(id)?.apply(null);
+}
+$('graphics').addEventListener('click', onGfxClick);
+$('itemOpts').addEventListener('click', onGfxClick);
+$('gfxFile').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f || !gfxTarget) return;
+  const key = gfxTarget;
+  const r = new FileReader(); r.onload = () => graphicTarget(key)?.apply(r.result); r.readAsDataURL(f);
+});
+// גימור לפריט: עיגולי צבע + בוחר צבע חופשי
+$('itemOpts').addEventListener('click', e => {
+  const b = e.target.closest('button[data-finish]'); if (!b) return;
+  const it = itemById(selectedId); if (!it) return;
+  if (b.dataset.finish === 'default') delete it.finish; else it.finish = b.dataset.finish;
+  buildItems(); renderItemOpts();
+});
+$('itemOpts').addEventListener('input', e => {
+  if (e.target.id !== 'finishPick') return;
+  const it = itemById(selectedId); if (!it) return;
+  it.finish = e.target.value; buildItems(); // לא לבנות את הפאנל מחדש כדי לא לסגור את בוחר הצבע
+});
+$('itemOpts').addEventListener('change', e => { if (e.target.id === 'finishPick') renderItemOpts(); });
+const cfg = adobeCfg(); $('adobeClient').value = cfg.clientId || ''; $('adobeApp').value = cfg.appName || '';
+// שמירה בכל הקלדה (לא רק ביציאה מהשדה)
+['adobeClient','adobeApp'].forEach(id => $(id).addEventListener('input', () => {
+  localStorage.setItem('bf_adobe', JSON.stringify({ clientId: $('adobeClient').value.trim(), appName: $('adobeApp').value.trim() })); ccPromise = null;
+}));
+
+$('addLight').onclick = () => addLight('back');
+$('rot').onclick = rotateSel; $('del').onclick = deleteSel; $('dup').onclick = duplicateSel;
+
+function download(name, href){ try { const a=document.createElement('a'); a.download=name; a.href=href; a.click(); } catch {} }
+// תצוגת רינדור בשכבה – עובד גם כשהורדות חסומות (למשל בדף משותף)
+function showRender(url){
+  let o=document.getElementById('renderOverlay');
+  if(!o){ o=document.createElement('div'); o.id='renderOverlay';
+    o.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.75);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;z-index:99;color:#fff;font:14px system-ui';
+    o.onclick=e=>{ if(e.target===o) o.remove(); }; document.body.appendChild(o); }
+  o.innerHTML='<img style="max-width:90vw;max-height:80vh;border-radius:6px;box-shadow:0 10px 40px #000">'+
+    '<div>Right-click the image → Save image as… &nbsp;·&nbsp; click outside to close</div>';
+  o.querySelector('img').src=url;
+}
+$('shot').onclick = () => { selBox.visible=false; renderer.render(scene,camera); const url=renderer.domElement.toDataURL('image/png'); refreshSelection(); download('booth-render.png', url); showRender(url); };
+$('save').onclick = () => {
+  try { localStorage.setItem('boothforge', JSON.stringify(state)); $('save').textContent='Saved ✓'; }
+  catch { $('save').textContent='Too big ✕'; adobeStatus('⚠ Project too large for browser storage (big graphics) – use Export JSON instead.', 'warn'); setTimeout(()=>$('save').textContent='Save',2500); return; }
+  setTimeout(()=>$('save').textContent='Save',1200);
+};
+$('load').onclick = () => { let s=null; try { s=localStorage.getItem('boothforge'); } catch {} if(!s) return adobeStatus('Nothing saved yet in this browser.', 'warn'); loadState(JSON.parse(s)); };
+$('exportJson').onclick = async () => {
+  const txt=JSON.stringify(state,null,2);
+  download('booth-config.json', URL.createObjectURL(new Blob([txt],{type:'application/json'})));
+  // גיבוי: העתקה ללוח, למקרה שההורדה חסומה
+  try { await navigator.clipboard.writeText(txt); adobeStatus('Booth JSON downloaded (and copied to clipboard).', 'ok'); } catch {}
+};
+$('reset').onclick = () => loadState(structuredClone(DEFAULT));
+function loadState(s){
+  // מיזוג עם ברירות המחדל כדי שעיצובים ישנים ייטענו עם שדות חדשים
+  if (s.spots === false && !s.lightStyle) s.lightStyle = 'none';
+  delete s.spots;
+  state = Object.assign(structuredClone(DEFAULT), s); state.graphics ||= {};
+  nextLightId = Math.max(1, ...(state.lights || []).map(l => l.id + 1)); selectedLightId = null;
+  for (const k in graphicImgs) delete graphicImgs[k];
+  for (const [id, src] of Object.entries(state.graphics)){ delete state.graphics[id]; setGraphic(id, src); }
+  selectedId=null; nextId = Math.max(100, ...state.items.map(i=>i.id+1)); syncInputs(); setLogo(state.logo); frame('persp'); }
+
+// ---------- Camera presets ----------
+function frame(v){
+  const r = Math.max(state.w, state.d);
+  controls.target.set(0, state.h*0.4, 0);
+  const pos = { persp:[r*0.9, r*0.75+2, r*1.1+3], front:[0, state.h*0.55, r*1.2+3], top:[0, r*1.6+4, 0.01], walk:[state.w*0.15, 1.65, state.d/2+3.5] }[v];
+  if (v==='walk') controls.target.set(0, 1.4, 0);
+  camera.position.set(...pos); controls.update();
+}
+document.querySelectorAll('#views button').forEach(b => b.onclick = () => frame(b.dataset.view));
+
+// ---------- Loop ----------
+function resize(){ const w=view.clientWidth, h=view.clientHeight; renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix(); }
+new ResizeObserver(resize).observe(view);
+syncInputs(); rebuildAll(); frame('persp'); resize(); renderThumbs();
+renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+window.__booth = { get state(){ return state; }, setGraphic, graphicTarget, select(id){ selectedId = id; refreshSelection(); }, collides, conflictIds, rotateSel, addLight, deleteSel, duplicateSel, selectLight(id){ selectedLightId = id; selectedId = null; refreshSelection(); },
+  // נקודה בעולם (מטרים) → קואורדינטות מסך, לבדיקות גרירה
+  toScreen(x, z, y = 0.5){ camera.updateMatrixWorld(); const v = new THREE.Vector3(x, y, z).project(camera), r = renderer.domElement.getBoundingClientRect();
+    return { x: Math.round(r.left + (v.x + 1) / 2 * r.width), y: Math.round(r.top + (1 - v.y) / 2 * r.height) }; } }; // debug handle // debug handle
+</script>
+</body>
+</html>
