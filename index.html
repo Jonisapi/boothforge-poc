@@ -501,7 +501,9 @@ const ADOBE_DEFAULTS = {
 const adobeCfg = () => { let s = {}; try { s = JSON.parse(localStorage.getItem('bf_adobe') || '{}'); } catch {}
   return { clientId: s.clientId || ADOBE_DEFAULTS.clientId, appName: s.appName || ADOBE_DEFAULTS.appName }; };
 // הודעות סטטוס על המסך (alert לא מוצג בכל דפדפן מוטמע)
+let adobeQuiet = false; // בזמן חימום ברקע לא מציגים הודעות
 function adobeStatus(msg, kind=''){
+  if (adobeQuiet && !kind) return;
   const el = document.getElementById('adobeStatus');
   el.innerHTML = msg ? `<span class="${kind}">${msg}</span>` : '';
   console.log('[Adobe Express]', msg.replace(/<[^>]+>/g, ''));
@@ -524,27 +526,51 @@ function getExpress(){
   })().catch(e => { ccPromise = null; throw e; });
   return ccPromise;
 }
+// חימום: טוענים ומאתחלים את ה-SDK ברקע מיד אחרי טעינת הדף, כך שהלחיצה רק פותחת את העורך
+function warmUpExpress(){
+  const { clientId, appName } = adobeCfg();
+  if (!isSecureContext || !clientId || !appName || ccPromise) return;
+  adobeQuiet = true;
+  getExpress().then(() => console.log('[Adobe Express] pre-warmed'), e => console.warn('[Adobe Express] warm-up failed', e))
+    .finally(() => { adobeQuiet = false; });
+}
+(window.requestIdleCallback || (f => setTimeout(f, 1500)))(warmUpExpress, { timeout: 4000 });
+
+// מונה זמן גלוי בזמן שהעורך של Adobe נטען (הטעינה עצמה בשרתי Adobe)
+let openTimer = null;
+function stopOpenTimer(){ clearInterval(openTimer); openTimer = null; }
+function startOpenTimer(){
+  stopOpenTimer(); const t0 = Date.now();
+  const tick = () => { const s = Math.round((Date.now() - t0) / 1000);
+    const hint = s < 20 ? '' : s < 60 ? ' – first open per session is slow (Adobe loads its editor)' :
+      ' – still loading on Adobe\'s side. If it doesn\'t open: close the Adobe window, press Ctrl+Shift+R and try again';
+    adobeStatus(`3/3 Opening Adobe editor… ${s}s${hint}`); };
+  tick(); openTimer = setInterval(tick, 1000);
+}
+
 async function designWithExpress(id){
   if (!isSecureContext){ adobeStatus('⚠ Page is not HTTPS – open https://localhost:5443', 'warn'); return; }
   let cc;
-  try { cc = await getExpress(); }
+  if (ccPromise) adobeStatus('Preparing Adobe…');
+  try { adobeQuiet = false; cc = await getExpress(); }
   catch (e){
     console.error('[Adobe Express]', e);
     if (e.message === 'NO_CREDS'){ document.querySelector('details').open = true; adobeStatus('⚠ Enter Client ID and App name below first.', 'warn'); }
     else adobeStatus('⚠ Could not start: ' + (e.message || e) + ' – check App name matches the Console exactly, and the domain localhost:5443 is allowed.', 'warn');
     return;
   }
-  adobeStatus('3/3 Opening editor…');
   const target = graphicTarget(id); if (!target) return;
+  startOpenTimer();
   const [ww, hh] = target.size;
-  const long = 4000; // קנבס בפיקסלים ביחס הקיר; ייצוא ברזולוציית הדפסה – בשלב ה-MVP
+  // קנבס בפיקסלים ביחס הקיר. בחשבון חינמי הייצוא מוגבל ל-1080px בכל מקרה, וקנבס קטן נפתח מהר יותר
+  const long = 2400;
   const width = ww >= hh ? long : Math.round(long * ww / hh), height = ww >= hh ? Math.round(long * hh / ww) : long;
   try {
     await cc.editor.create(
       { canvasSize: { width, height, unit:'px' } },
       { callbacks: {
-          onLoad: () => adobeStatus('<span class="ok">✓ Editor open</span>'),
-          onCancel: () => adobeStatus(''),
+          onLoad: () => { stopOpenTimer(); adobeStatus('<span class="ok">✓ Editor open</span>'); },
+          onCancel: () => { stopOpenTimer(); adobeStatus(''); },
           onPublish: (intent, p) => {
             // התיעוד סותר את עצמו: asset כמערך או כאובייקט בודד – תומכים בשניהם
             console.log('[Adobe Express] publish', { exportButtonId: p?.exportButtonId, assetIsArray: Array.isArray(p?.asset) });
@@ -553,7 +579,7 @@ async function designWithExpress(id){
             if (a.dataType !== 'url' && typeof src === 'string' && !src.startsWith('data:') && !src.startsWith('blob:')) src = `data:${a.fileType || 'image/png'};base64,${src}`;
             target.apply(src); adobeStatus('<span class="ok">✓ Applied to ' + target.label + '</span>');
           },
-          onError: e => { console.error('[Adobe Express]', e); adobeStatus('⚠ Editor error: ' + (e?.message || JSON.stringify(e)), 'warn'); },
+          onError: e => { stopOpenTimer(); console.error('[Adobe Express]', e); adobeStatus('⚠ Editor error: ' + (e?.message || JSON.stringify(e)), 'warn'); },
       } },
       // כל כפתור ייצוא חייב style.uiType (נדרש ע״י הוולידטור של SDK v4)
       [
@@ -561,7 +587,7 @@ async function designWithExpress(id){
         { id:'download', label:'Download', action:{ target:'download' }, style:{ uiType:'button' } },
       ]
     );
-  } catch (e){ console.error('[Adobe Express]', e); adobeStatus('⚠ editor.create failed: ' + (e.message || e), 'warn'); }
+  } catch (e){ stopOpenTimer(); console.error('[Adobe Express]', e); adobeStatus('⚠ editor.create failed: ' + (e.message || e), 'warn'); }
 }
 
 // ---------- Item finishes & brandable surfaces ----------
