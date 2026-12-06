@@ -7,3 +7,5 @@ plant.glb        potted_plant_02          by Rico Cilliers
 chair.glb        dining_chair_02          by James Ray Cock
 coffeetable.glb  modern_coffee_table_01   by Amin
 barstool.glb     bar_chair_round_01       by Dairon Sanchez
+calathea.glb     calathea_orbifolia_01    by Rob Tuytel, Rico Cilliers
+fern.glb         fern_02                  by Rob Tuytel, Rico Cilliers
