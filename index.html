@@ -71,7 +71,7 @@
 <div id="app">
   <aside id="panel">
     <h1>BoothForge <span style="color:var(--muted);font-weight:400">POC</span></h1>
-    <div class="sub">3D exhibition booth configurator · <b>v1.10</b></div>
+    <div class="sub">3D exhibition booth configurator · <b>v1.11</b></div>
 
     <h2>1 · Stand</h2>
     <label>Width (m)<select id="w"></select></label>
@@ -180,7 +180,11 @@
     </div>
     <div class="sub" style="margin-top:4px">HD = realistic light &amp; shadows (path tracing). GLB opens in Adobe Substance 3D Stager, Blender, etc.</div>
     <div class="row" style="margin-top:6px">
-      <button id="save">Save</button><button id="load">Load</button><button id="exportJson">Export JSON</button><button id="reset">Reset</button>
+      <button id="save" title="Save in this browser">Save</button><button id="load" title="Load the design saved in this browser">Load</button><button id="reset" title="Start a new design">New</button>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <button id="exportJson" title="Download the design as a file – send it to a colleague">⬇ Export JSON</button><button id="importJson" title="Open a design file (.json)">📂 Open JSON</button>
+      <input id="jsonFile" type="file" accept=".json,application/json" hidden />
     </div>
   </aside>
 
@@ -1149,7 +1153,9 @@ function duplicateSel(){
   if (selectedLightId != null){ addLight(lightById(selectedLightId)?.wall); return; }
   const it=itemById(selectedId); if(!it) return; placeNew({...it,id:nextId++}, it.x+.4, it.z+.4); }
 addEventListener('keydown', e => {
-  if (e.target.tagName === 'INPUT') return;
+  // לא כשמקלידים בשדה/רשימה/תיבת טקסט, ולא כשחלון (רינדור/פרומפט/Adobe) פתוח
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
+  if (document.getElementById('renderOverlay') || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key==='r'||e.key==='R') rotateSel();
   if (e.key==='Delete'||e.key==='Backspace') deleteSel();
 });
@@ -1409,6 +1415,7 @@ function hdCamera(aspect, style){
   if (!$('hdFrame').checked) return cam;
   // רק מה שבאמת נראה בתמונה: בלי עזרי בחירה נסתרים, תוויות וקונוסי אור שקופים
   // פינות של כל אובייקט בנפרד (ולא תיבה אחת גדולה – לתיבה כזו יש פינות "ריקות" שמקטינות את הביתן בפריים)
+  boothGroup.updateMatrixWorld(true); itemsGroup.updateMatrixWorld(true); // מיקומים עדכניים גם מיד אחרי שינוי
   const box=new THREE.Box3(), tmp=new THREE.Box3(), corners=[];
   const addCorners = b => { for (const x of [b.min.x,b.max.x]) for (const y of [b.min.y,b.max.y]) for (const z of [b.min.z,b.max.z]) corners.push(new THREE.Vector3(x,y,z)); };
   for (const g of [boothGroup, itemsGroup]) g.traverseVisible(o=>{
@@ -1595,7 +1602,8 @@ function aiPrompt(opts = {}){
   lines.push('Preserve all existing elements with complete accuracy:', '');
   lines.push(`* Booth size ${s.w} × ${s.d} m, wall height ${s.h} m: ${wallDesc}. Exact proportions.`);
   if (walls.length) lines.push(`* ${colorName(s.wallColor)} walls${gfx.length ? `, with the printed graphics exactly as shown on: ${gfx.join(', ')}` : ' (plain, no graphics)'}. Do not add, change or invent any graphics, patterns or text.`);
-  if (walls.length) lines.push(`* ${colorName(s.accent)} header band with the text "${s.headerText}" exactly as written${s.logo ? ', plus the logo exactly as shown' : ''}${walls.includes('back') ? ' – only on the back wall as shown, do not extend it to other walls' : ''}. No other text anywhere.`);
+  if (walls.length) lines.push(`* ${colorName(s.accent)} header band with the text "${s.headerText}" exactly as written${s.logo ? ', plus the logo exactly as shown' : ''}${walls.includes('back') ? ' – only on the back wall as shown, do not extend it to other walls' : ''}. No other text anywhere except the items listed here.`);
+  if (s.type === 'island' || s.type === 'peninsula') lines.push(`* Suspended ${colorName(s.accent)} hanging sign above the booth with the text "${s.headerText}" exactly as written${s.logo ? ' and the logo' : ''}, hung from the hall ceiling on thin cables.`);
   if (s.lightStyle !== 'none' && nLights) lines.push(`* All ${nLights} ${LIGHT_TEXT[s.lightStyle] || 'light fixtures'}, with their exact positions and angles.`);
   for (const it of s.items) lines.push(`* ${itemText(it)} (${whereText(it)}).`);
   lines.push(`* ${FLOOR_TEXT[s.floor] || 'flooring as shown'}.`);
@@ -1666,14 +1674,26 @@ $('save').onclick = () => {
   catch { $('save').textContent='Too big ✕'; adobeStatus('⚠ Project too large for browser storage (big graphics) – use Export JSON instead.', 'warn'); setTimeout(()=>$('save').textContent='Save',2500); return; }
   setTimeout(()=>$('save').textContent='Save',1200);
 };
-$('load').onclick = () => { let s=null; try { s=localStorage.getItem('boothforge'); } catch {} if(!s) return adobeStatus('Nothing saved yet in this browser.', 'warn'); loadState(JSON.parse(s)); };
+$('load').onclick = () => { let s=null; try { s=localStorage.getItem('boothforge'); } catch {} if(!s) return alert('Nothing saved yet in this browser – click Save first.'); loadState(JSON.parse(s)); };
 $('exportJson').onclick = async () => {
   const txt=JSON.stringify(state,null,2);
   download('booth-config.json', URL.createObjectURL(new Blob([txt],{type:'application/json'})));
   // גיבוי: העתקה ללוח, למקרה שההורדה חסומה
   try { await navigator.clipboard.writeText(txt); adobeStatus('Booth JSON downloaded (and copied to clipboard).', 'ok'); } catch {}
 };
-$('reset').onclick = () => loadState(structuredClone(DEFAULT));
+$('reset').onclick = () => { if (confirm('Start a new design? Unsaved changes will be lost.')) loadState(structuredClone(DEFAULT)); };
+// פתיחת קובץ JSON (למשל עיצוב שמעצב אחר שלח)
+$('importJson').onclick = () => $('jsonFile').click();
+$('jsonFile').onchange = e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    let s = null; try { s = JSON.parse(r.result); } catch {}
+    if (!s || typeof s !== 'object' || !Array.isArray(s.items)) return alert('That file is not a BoothForge design (use a file made with “Export JSON”).');
+    loadState(s);
+  };
+  r.readAsText(f);
+};
 function loadState(s){
   // מיזוג עם ברירות המחדל כדי שעיצובים ישנים ייטענו עם שדות חדשים
   if (s.spots === false && !s.lightStyle) s.lightStyle = 'none';
@@ -1700,7 +1720,7 @@ new ResizeObserver(resize).observe(view);
 syncInputs(); rebuildAll(); frame('persp'); resize(); renderThumbs();
 loadModels(); // מודלים אמיתיים ברקע – הסצנה מתעדכנת כשכל מודל מוכן
 renderer.setAnimationLoop(() => { if (hdBusy) return; controls.update(); renderer.render(scene, camera); });
-window.__booth = { get state(){ return state; }, renderHD, exportGLB, setGraphic, graphicTarget, select(id){ selectedId = id; refreshSelection(); }, collides, conflictIds, rotateSel, addLight, deleteSel, duplicateSel, selectLight(id){ selectedLightId = id; selectedId = null; refreshSelection(); },
+window.__booth = { get state(){ return state; }, renderHD, hdCamera, boothGroup, exportGLB, setGraphic, graphicTarget, select(id){ selectedId = id; refreshSelection(); }, collides, conflictIds, rotateSel, addLight, deleteSel, duplicateSel, selectLight(id){ selectedLightId = id; selectedId = null; refreshSelection(); },
   // נקודה בעולם (מטרים) → קואורדינטות מסך, לבדיקות גרירה
   toScreen(x, z, y = 0.5){ camera.updateMatrixWorld(); const v = new THREE.Vector3(x, y, z).project(camera), r = renderer.domElement.getBoundingClientRect();
     return { x: Math.round(r.left + (v.x + 1) / 2 * r.width), y: Math.round(r.top + (1 - v.y) / 2 * r.height) }; } }; // debug handle // debug handle
