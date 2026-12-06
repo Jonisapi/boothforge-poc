@@ -63,7 +63,7 @@
 <div id="app">
   <aside id="panel">
     <h1>BoothForge <span style="color:var(--muted);font-weight:400">POC</span></h1>
-    <div class="sub">3D exhibition booth configurator · <b>v1.6</b></div>
+    <div class="sub">3D exhibition booth configurator · <b>v1.7</b></div>
 
     <h2>1 · Stand</h2>
     <label>Width (m)<select id="w"></select></label>
@@ -204,6 +204,11 @@ const CATALOG = {
   totem:   { name:'Digital totem 43"', price:650, size:[0.6,0.4] },
   armchair:{ name:'Armchair', price:140, size:[0.85,1.0] },
   coffeetable:{ name:'Lounge coffee table', price:160, size:[1.2,0.6] },
+  cafeset: { name:'Café table + 4 oak chairs', price:260, size:[1.5,1.5] },
+  tubchair:{ name:'Lounge tub chair (fabric)', price:180, size:[0.78,0.78] },
+  pouf:    { name:'Pouf', price:60, size:[0.5,0.5] },
+  planter: { name:'Tall planter (white)', price:70, size:[0.5,0.5] },
+  planterbox:{ name:'Planter box – oak', price:120, size:[1.0,0.4] },
 };
 
 const DEFAULT = { w:6, d:3, h:3, type:'corner', wallColor:'#f2f2f0', accent:'#1f5eff', floor:'concrete',
@@ -275,7 +280,7 @@ const texWood = () => makeTex('wood', 1024, (g,s)=>{ const R=rnd(13); const plan
     g.fillStyle='rgba(60,40,20,.35)'; g.fillRect(0,p*plankH,s,1.5); } });
 // עותק של טקסטורה עם חזרה לפי מטרים
 function tiled(tex, rx, ry){ const t=tex.clone(); t.needsUpdate=true; t.repeat.set(rx, ry); return t; }
-const WOOD_TONES = new Set(['#b98c5e','#6b4f36','#8b6a4a']);
+const WOOD_TONES = new Set(['#b98c5e','#6b4f36','#8b6a4a','#e2c49a']);
 
 // ---------- Helpers ----------
 // חומר בסיסי; גווני עץ מקבלים סיבי עץ, ריפוד (חספוס גבוה) מקבל אריג
@@ -635,10 +640,12 @@ async function designWithExpress(id){
 // ---------- Item finishes & brandable surfaces ----------
 // גימור ברירת מחדל לכל פריט; 'brand' = צבע המותג
 const DEFAULT_FINISH = { counter:'#ffffff', table:'#ffffff', tv:'#333333', shelf:'#ffffff', sofa:'#3a3f48', plant:'#e8e2d6', banner:'#bbbbbb', storage:null,
-  brochure:'#c9ccd1', bartable:'#ffffff', meeting:'#ffffff', showcase:'#ffffff', totem:'#1f1f1f', armchair:'#c8b8a6', coffeetable:'#ffffff' };
+  brochure:'#c9ccd1', bartable:'#ffffff', meeting:'#ffffff', showcase:'#ffffff', totem:'#1f1f1f', armchair:'#c8b8a6', coffeetable:'#ffffff',
+  cafeset:'#ffffff', tubchair:'#d3d1cc', pouf:'#d3d1cc', planter:'#f4f4f2', planterbox:'#e2c49a' };
 const FINISH_SWATCHES = [ ['#ffffff','White'], ['#1f1f1f','Black'], ['#b98c5e','Oak'], ['#8a8f98','Grey'], ['brand','Brand color'] ];
 const FINISH_LABEL = { counter:'Counter body', table:'Table top', tv:'Stand', shelf:'Shelf frame', sofa:'Upholstery', plant:'Pot', banner:'Base', storage:'Walls',
-  brochure:'Frame', bartable:'Table top', meeting:'Table top', showcase:'Plinth', totem:'Housing', armchair:'Upholstery', coffeetable:'Table tint' };
+  brochure:'Frame', bartable:'Table top', meeting:'Table top', showcase:'Plinth', totem:'Housing', armchair:'Upholstery', coffeetable:'Table tint',
+  cafeset:'Table', tubchair:'Upholstery', pouf:'Upholstery', planter:'Pot', planterbox:'Planter' };
 // משטחים שאפשר למתג: גודל במטרים (לחישוב יחס החיתוך) ומחיר הדפסה
 const BRAND_SURFACE = {
   counter: { w:1.2,  h:0.55, label:'Counter front graphic', price:60 },
@@ -665,7 +672,7 @@ function plane(w, h, m, x, y, z){ const p = new THREE.Mesh(new THREE.PlaneGeomet
 
 // ---------- מודלים תלת-ממדיים אמיתיים (Poly Haven, רישיון CC0) ----------
 // נטענים ברקע; עד שהם מוכנים מוצגת הגרסה הפשוטה, ואז הכול נבנה מחדש
-const MODEL_TINT = { armchair:/pillow/i, sofa:/sofa/i, plant:/pot/i, chair:/./, barstool:/./, coffeetable:/./ };
+const MODEL_TINT = { armchair:/pillow/i, sofa:/sofa/i, plant:/pot/i, chair:/./, barstool:/./, coffeetable:/./, calathea:/(?!)/, fern:/(?!)/ };
 const models = {};
 let modelsLoading = null;
 function loadModels(){
@@ -688,6 +695,46 @@ function modelOf(key, it){
 }
 const placed = (obj, x=0, y=0, z=0, ry=0) => { obj.position.set(x, y, z); obj.rotation.y = ry; return obj; };
 
+// ---------- רהיטים בסגנון סקנדינבי (נבנים בקוד) + צמחים אמיתיים ----------
+const oakMat = () => mat('#e2c49a', { roughness:.5 });
+// גליל עם קצוות מעוגלים (פוף, בסיס, משטח) – פרופיל מסובב
+function softCyl(r, h, e, m, x=0, y=0, z=0){
+  const V=THREE.Vector2, pts=[new V(0,0)];
+  for (let i=0;i<=6;i++){ const a=-Math.PI/2+i*Math.PI/12; pts.push(new V(r-e+Math.cos(a)*e, e+Math.sin(a)*e)); }
+  for (let i=0;i<=6;i++){ const a=i*Math.PI/12; pts.push(new V(r-e+Math.cos(a)*e, h-e+Math.sin(a)*e)); }
+  pts.push(new V(0,h));
+  const mesh=new THREE.Mesh(new THREE.LatheGeometry(pts, 48), m); mesh.position.set(x,y,z); mesh.castShadow=mesh.receiveShadow=true; return mesh;
+}
+// קשת עבה (משענת מעוגלת): span ברדיאנים, ממורכזת מאחור (‎-z), גובה h מ-y=0
+function arcShell(rOut, rIn, h, span, m, bevel=0){
+  const s=new THREE.Shape(), a0=Math.PI/2-span/2, a1=Math.PI/2+span/2;
+  s.absarc(0,0,rOut,a0,a1,false); s.absarc(0,0,rIn,a1,a0,true);
+  const geo=new THREE.ExtrudeGeometry(s,{ depth:Math.max(.001,h-2*bevel), bevelEnabled:bevel>0, bevelThickness:bevel, bevelSize:bevel, bevelSegments:4, curveSegments:40 });
+  geo.rotateX(-Math.PI/2); geo.translate(0,bevel,0);
+  const mesh=new THREE.Mesh(geo,m); mesh.castShadow=mesh.receiveShadow=true; return mesh;
+}
+// כיסא עץ אלון: רגליים מתרחבות, מושב, משענת מעוגלת – מול +z
+function oakChair(wood){
+  const g=new THREE.Group();
+  g.add(rbox(.42,.035,.42,.012,wood,0,.43,0));
+  for (const [x,z] of [[-.17,-.17],[.17,-.17],[-.17,.17],[.17,.17]]){ const l=cyl(.012,.017,.43,wood,x,0,z,10); l.rotation.set(-z*.5,0,x*.5); g.add(l); }
+  for (const x of [-.16,.16]){ const p=cyl(.012,.012,.3,wood,x,.46,-.19,10); p.rotation.x=-.08; g.add(p); }
+  const back=arcShell(.27,.25,.09,1.45,wood,.004); back.position.set(0,.68,.06); g.add(back);
+  return g;
+}
+// צמח אמיתי מתוך קובץ עם כמה וריאציות: מנורמל לגובה/רוחב נתון, ממורכז על הבסיס
+function plantPart(key, idx, h, maxW){
+  const src=models[key];
+  if (!src){ const f=new THREE.Mesh(new THREE.IcosahedronGeometry(h*.4,1), mat('#4d8a45',{flatShading:true,roughness:.8})); f.position.y=h*.45; f.castShadow=true; return new THREE.Group().add(f); }
+  const list = src.children.length===1 && !src.children[0].isMesh ? src.children[0].children : src.children;
+  const part=list[((idx % list.length) + list.length) % list.length].clone(true); part.position.set(0,0,0); part.updateMatrixWorld(true);
+  const b=new THREE.Box3().setFromObject(part), sz=b.getSize(new THREE.Vector3()), c=b.getCenter(new THREE.Vector3());
+  const s=Math.min(h/sz.y, maxW/Math.max(sz.x, sz.z));
+  part.position.set(-c.x, -b.min.y, -c.z);
+  const wrap=new THREE.Group(); wrap.add(part); wrap.scale.setScalar(s); return wrap;
+}
+const soil = (r, y) => cyl(r, r, .01, mat('#3b2c20',{roughness:1}), 0, y, 0, 24);
+
 // ---------- Item builders (origin at floor centre, front = +z) ----------
 const BUILDERS = {
   counter(it){ const g=new THREE.Group(); const body=mat(finishOf(it));
@@ -704,6 +751,31 @@ const BUILDERS = {
   coffeetable(it){ const g=new THREE.Group(); const t=modelOf('coffeetable', it);
     if (t) return g.add(placed(t, 0, 0, 0, Math.PI/2)), g;   // במודל הצד הארוך על ציר z – מסובבים לרוחב
     g.add(rbox(1.2,.05,.6,.01,mat(finishOf(it),{roughness:.4}),0,.34,0), box(1.1,.34,.5,mat('#2a2a2a'),0,0,0)); return g; },
+  cafeset(it){ const g=new THREE.Group(), top=mat(finishOf(it),{roughness:.35}), wood=oakMat();
+    // שולחן עגול על רגל מרכזית + 4 כיסאות אלון באלכסון, פונים לשולחן
+    g.add(softCyl(.22,.025,.008,top), cyl(.028,.028,.7,top,0,.02,0,20), softCyl(.38,.03,.01,top,0,.72,0));
+    [1,3,5,7].forEach(k=>{ const a=k*Math.PI/4; g.add(placed(oakChair(wood), Math.sin(a)*.56, 0, Math.cos(a)*.56, a+Math.PI)); });
+    return g; },
+  tubchair(it){ const g=new THREE.Group(), c=finishOf(it), m=mat(c,{roughness:.95}), cush=mat(shade(c,.08),{roughness:.95}), wood=oakMat();
+    // כורסת "טאב": מעטפת מעוגלת רכה, כרית עגולה, רגלי אלון קצרות
+    for (const [x,z] of [[-.22,-.22],[.22,-.22],[-.22,.22],[.22,.22]]) g.add(cyl(.016,.02,.12,wood,x,0,z,10));
+    g.add(softCyl(.34,.2,.06,m,0,.11,.01), softCyl(.29,.11,.05,cush,0,.29,.04));
+    const shell=arcShell(.38,.27,.5,4.3,m,.05); shell.position.set(0,.13,.01); g.add(shell);
+    return g; },
+  pouf(it){ return new THREE.Group().add(softCyl(.24,.42,.09,mat(finishOf(it),{roughness:.95}))); },
+  planter(it){ const g=new THREE.Group(), pot=mat(finishOf(it),{roughness:.45});
+    // עציץ גלילי גבוה + צמח אמיתי (וריאציה לפי מספר הפריט, כדי שלא כולם ייראו זהים)
+    g.add(softCyl(.22,.6,.012,pot), soil(.2,.585));
+    const n=it.id||0;
+    g.add(placed(plantPart('calathea', n, .9, .95), 0, .59, 0, n*1.3), placed(plantPart('fern', n, .75, .7), 0, .59, 0, n*1.3+2));
+    return g; },
+  planterbox(it){ const g=new THREE.Group(), m=mat(finishOf(it),{roughness:.5});
+    g.add(rbox(1.0,.42,.38,.01,m), box(.94,.01,.32,mat('#3b2c20',{roughness:1}),0,.405,0));
+    const n=it.id||0;
+    g.add(placed(plantPart('fern', n, .7, .6), -.3, .41, 0, n),
+          placed(plantPart('calathea', n+2, .85, .65), 0, .41, 0, n*2),
+          placed(plantPart('fern', n+1, .65, .6), .3, .41, 0, n*3));
+    return g; },
   tv(it){ const g=new THREE.Group(); const m=mat(finishOf(it),{metalness:.4});
     g.add(box(.6,.03,.45,m), box(.08,1.3,.05,m,0,0,-.05));
     g.add(box(1.23,.71,.05,mat('#0a0a0a',{emissive:new THREE.Color(state.accent).multiplyScalar(.35),roughness:.2}),0,.95,0));
