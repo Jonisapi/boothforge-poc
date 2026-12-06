@@ -63,7 +63,7 @@
 <div id="app">
   <aside id="panel">
     <h1>BoothForge <span style="color:var(--muted);font-weight:400">POC</span></h1>
-    <div class="sub">3D exhibition booth configurator · <b>v1.4</b></div>
+    <div class="sub">3D exhibition booth configurator · <b>v1.5</b></div>
 
     <h2>1 · Stand</h2>
     <label>Width (m)<select id="w"></select></label>
@@ -191,8 +191,8 @@ const CATALOG = {
   table:   { name:'Bistro table + 2 stools', price:180, size:[1.3,0.8] },
   tv:      { name:'55" screen on stand', price:420, size:[1.3,0.5] },
   shelf:   { name:'Product display shelf', price:240, size:[1.0,0.4] },
-  sofa:    { name:'Lounge sofa', price:300, size:[1.8,0.85] },
-  plant:   { name:'Plant', price:45, size:[0.5,0.5] },
+  sofa:    { name:'Lounge sofa', price:300, size:[1.85,0.85] },
+  plant:   { name:'Plant', price:45, size:[0.9,0.9] },
   banner:  { name:'Roll-up banner', price:120, size:[0.85,0.3] },
   storage: { name:'Storage room 1×1 m', price:550, size:[1.0,1.0] },
   brochure:{ name:'Brochure stand', price:95, size:[0.4,0.35] },
@@ -200,7 +200,8 @@ const CATALOG = {
   meeting: { name:'Meeting table + 4 chairs', price:320, size:[1.3,1.8] },
   showcase:{ name:'Glass showcase', price:280, size:[0.6,0.6] },
   totem:   { name:'Digital totem 43"', price:650, size:[0.6,0.4] },
-  armchair:{ name:'Armchair', price:140, size:[0.8,0.8] },
+  armchair:{ name:'Armchair', price:140, size:[0.85,1.0] },
+  coffeetable:{ name:'Lounge coffee table', price:160, size:[1.2,0.6] },
 };
 
 const DEFAULT = { w:6, d:3, h:3, type:'corner', wallColor:'#f2f2f0', accent:'#1f5eff', floor:'carpetGrey',
@@ -632,10 +633,10 @@ async function designWithExpress(id){
 // ---------- Item finishes & brandable surfaces ----------
 // גימור ברירת מחדל לכל פריט; 'brand' = צבע המותג
 const DEFAULT_FINISH = { counter:'#ffffff', table:'#ffffff', tv:'#333333', shelf:'#ffffff', sofa:'#3a3f48', plant:'#e8e2d6', banner:'#bbbbbb', storage:null,
-  brochure:'#c9ccd1', bartable:'#ffffff', meeting:'#ffffff', showcase:'#ffffff', totem:'#1f1f1f', armchair:'#c8b8a6' };
+  brochure:'#c9ccd1', bartable:'#ffffff', meeting:'#ffffff', showcase:'#ffffff', totem:'#1f1f1f', armchair:'#c8b8a6', coffeetable:'#ffffff' };
 const FINISH_SWATCHES = [ ['#ffffff','White'], ['#1f1f1f','Black'], ['#b98c5e','Oak'], ['#8a8f98','Grey'], ['brand','Brand color'] ];
 const FINISH_LABEL = { counter:'Counter body', table:'Table top', tv:'Stand', shelf:'Shelf frame', sofa:'Upholstery', plant:'Pot', banner:'Base', storage:'Walls',
-  brochure:'Frame', bartable:'Table top', meeting:'Table top', showcase:'Plinth', totem:'Housing', armchair:'Upholstery' };
+  brochure:'Frame', bartable:'Table top', meeting:'Table top', showcase:'Plinth', totem:'Housing', armchair:'Upholstery', coffeetable:'Table tint' };
 // משטחים שאפשר למתג: גודל במטרים (לחישוב יחס החיתוך) ומחיר הדפסה
 const BRAND_SURFACE = {
   counter: { w:1.2,  h:0.55, label:'Counter front graphic', price:60 },
@@ -660,6 +661,31 @@ function surfaceMat(it, opts={}){
 }
 function plane(w, h, m, x, y, z){ const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); p.position.set(x, y, z); p.receiveShadow = true; return p; }
 
+// ---------- מודלים תלת-ממדיים אמיתיים (Poly Haven, רישיון CC0) ----------
+// נטענים ברקע; עד שהם מוכנים מוצגת הגרסה הפשוטה, ואז הכול נבנה מחדש
+const MODEL_TINT = { armchair:/pillow/i, sofa:/sofa/i, plant:/pot/i, chair:/./, barstool:/./, coffeetable:/./ };
+const models = {};
+let modelsLoading = null;
+function loadModels(){
+  if (modelsLoading) return modelsLoading;
+  modelsLoading = import('three/addons/loaders/GLTFLoader.js').then(({ GLTFLoader }) => {
+    const L = new GLTFLoader();
+    return Promise.all(Object.keys(MODEL_TINT).map(k => L.loadAsync(`models/${k}.glb`).then(g => {
+      g.scene.traverse(o => { if (o.isMesh){ o.castShadow = o.receiveShadow = true; } });
+      models[k] = g.scene; buildItems(); scheduleThumbs();
+    }).catch(e => console.warn('[models] failed to load', k, e))));
+  });
+  return modelsLoading;
+}
+// עותק של מודל; אם המשתמש בחר גימור – צובעים רק את החומרים הרלוונטיים (ריפוד/עציץ)
+function modelOf(key, it){
+  const src = models[key]; if (!src) return null;
+  const c = src.clone(true), tint = it?.finish ? finishOf(it) : null;
+  if (tint) c.traverse(o => { if (o.isMesh && MODEL_TINT[key].test(o.material.name)){ o.material = o.material.clone(); o.material.color.set(tint); } });
+  return c;
+}
+const placed = (obj, x=0, y=0, z=0, ry=0) => { obj.position.set(x, y, z); obj.rotation.y = ry; return obj; };
+
 // ---------- Item builders (origin at floor centre, front = +z) ----------
 const BUILDERS = {
   counter(it){ const g=new THREE.Group(); const body=mat(finishOf(it));
@@ -669,7 +695,13 @@ const BUILDERS = {
     g.add(art ? plane(1.2,0.55,art,0,0.525,0.252) : box(1.2,0.55,0.01,mat(state.accent),0,0.25,0.255)); return g; },
   table(it){ const g=new THREE.Group(); const m=mat('#ddd',{metalness:.5,roughness:.3});
     g.add(cyl(.35,.35,.03,mat(finishOf(it)),0,1.05,0), cyl(.03,.03,1.05,m), cyl(.25,.25,.02,m));
-    [-.48,.48].forEach(x=>{ g.add(cyl(.17,.17,.06,mat(state.accent),x,.72,0), cyl(.02,.02,.72,m,x), cyl(.18,.18,.02,m,x)); }); return g; },
+    // שרפרפי בר אמיתיים, פונים לשולחן; גיבוי פשוט עד שהמודל נטען
+    [-.48,.48].forEach(x=>{ const s=models.barstool && modelOf('barstool');
+      if (s) g.add(placed(s, x, 0, 0, x<0 ? Math.PI/2 : -Math.PI/2));
+      else g.add(cyl(.17,.17,.06,mat(state.accent),x,.72,0), cyl(.02,.02,.72,m,x), cyl(.18,.18,.02,m,x)); }); return g; },
+  coffeetable(it){ const g=new THREE.Group(); const t=modelOf('coffeetable', it);
+    if (t) return g.add(placed(t, 0, 0, 0, Math.PI/2)), g;   // במודל הצד הארוך על ציר z – מסובבים לרוחב
+    g.add(rbox(1.2,.05,.6,.01,mat(finishOf(it),{roughness:.4}),0,.34,0), box(1.1,.34,.5,mat('#2a2a2a'),0,0,0)); return g; },
   tv(it){ const g=new THREE.Group(); const m=mat(finishOf(it),{metalness:.4});
     g.add(box(.6,.03,.45,m), box(.08,1.3,.05,m,0,0,-.05));
     g.add(box(1.23,.71,.05,mat('#0a0a0a',{emissive:new THREE.Color(state.accent).multiplyScalar(.35),roughness:.2}),0,.95,0));
@@ -677,7 +709,8 @@ const BUILDERS = {
   shelf(it){ const g=new THREE.Group(); const m=mat(finishOf(it)), a=mat(state.accent);
     g.add(box(.03,1.8,.4,m,-.485), box(.03,1.8,.4,m,.485), box(1,1.8,.02,m,0,0,-.19));
     [0.05,.5,.95,1.4].forEach(y=>{ g.add(box(.94,.025,.38,m,0,y,0)); for(let i=0;i<3;i++) g.add(box(.16,.22,.16,i%2?a:mat('#444'),-.3+i*.3,y+.025,0)); }); return g; },
-  sofa(it){ const g=new THREE.Group(), c=finishOf(it), m=mat(c,{roughness:.95}), cush=mat(shade(c,.12),{roughness:.95}), wood=mat('#6b4f36',{roughness:.6});
+  sofa(it){ const real=modelOf('sofa', it); if (real) return new THREE.Group().add(real);
+    const g=new THREE.Group(), c=finishOf(it), m=mat(c,{roughness:.95}), cush=mat(shade(c,.12),{roughness:.95}), wood=mat('#6b4f36',{roughness:.6});
     woodLegs(g, [-.82,.82], [-.32,.32], .14, wood);
     g.add(rbox(1.8,.22,.83,.05,m,0,.14,0));                                   // בסיס
     [-.4,.4].forEach(x => g.add(rbox(.78,.13,.6,.05,cush,x,.36,.08)));          // כריות ישיבה
@@ -686,7 +719,8 @@ const BUILDERS = {
     [-.82,.82].forEach(x => g.add(rbox(.16,.3,.83,.06,m,x,.36,0)));            // משענות יד
     const pillow = rbox(.36,.32,.11,.07,mat(state.accent,{roughness:.95}),-.5,.47,-.08); pillow.rotation.set(-.2,.15,.12); g.add(pillow);
     return g; },
-  plant(it){ const g=new THREE.Group(), pot=mat(finishOf(it),{roughness:.5});
+  plant(it){ const real=modelOf('plant', it); if (real){ real.scale.setScalar(1.3); return new THREE.Group().add(real); } // ~1.1 מ׳ – גודל מקובל בביתן
+    const g=new THREE.Group(), pot=mat(finishOf(it),{roughness:.5});
     g.add(cyl(.2,.15,.45,pot,0,0,0,32), cyl(.215,.215,.04,pot,0,.43,0,32), cyl(.185,.185,.01,mat('#4a3626'),0,.44,0,24));
     g.add(cyl(.02,.03,.5,mat('#5b4330'),0,.42,0,8));                           // גזע
     // אשכולות עלים בגדלים וגוונים שונים – מיקומים קבועים כדי שהצמח ייראה זהה בכל בנייה
@@ -716,6 +750,8 @@ const BUILDERS = {
   meeting(it){ const g=new THREE.Group(); const top=mat(finishOf(it),{roughness:.4}), leg=mat('#8a8f98',{metalness:.6,roughness:.3}), seat=mat(state.accent,{roughness:.9});
     g.add(rbox(1.2,.035,.8,.012,top,0,.705,0));
     [[-.52,-.32],[.52,-.32],[-.52,.32],[.52,.32]].forEach(([x,z])=>g.add(cyl(.02,.02,.705,leg,x,0,z,12)));
+    // כיסאות אמיתיים כשהמודל טעון: שניים מכל צד, פונים לשולחן
+    if (models.chair){ [-1,1].forEach(side=>[-.3,.3].forEach(x=>g.add(placed(modelOf('chair'), x, 0, side*.6, side<0 ? 0 : Math.PI)))); return g; }
     // כיסאות: מושב ומשענת מעוגלים, משענת מוטה, רגלי מתכת דקות
     [-1,1].forEach(side=>[-.3,.3].forEach(x=>{ const z=side*.64;
       g.add(rbox(.44,.06,.44,.025,seat,x,.42,z));
@@ -730,7 +766,8 @@ const BUILDERS = {
     g.add(box(.6,.04,.4,m), box(.6,1.9,.12,m,0,.04,0));
     const art=surfaceMat(it,{screen:true});
     g.add(plane(.54,.96, art || mat('#0a0a0a',{emissive:new THREE.Color(state.accent).multiplyScalar(.35),roughness:.2}), 0,1.3,.061)); return g; },
-  armchair(it){ const g=new THREE.Group(), c=finishOf(it), m=mat(c,{roughness:.95}), cush=mat(shade(c,.14),{roughness:.95}), wood=mat('#8b6a4a',{roughness:.55});
+  armchair(it){ const real=modelOf('armchair', it); if (real) return new THREE.Group().add(real);
+    const g=new THREE.Group(), c=finishOf(it), m=mat(c,{roughness:.95}), cush=mat(shade(c,.14),{roughness:.95}), wood=mat('#8b6a4a',{roughness:.55});
     // רגלי עץ מתחדדות, בסיס מעוגל, כרית מושב, משענת מוטה עם כרית, משענות יד רכות
     woodLegs(g, [-.31,.31], [-.29,.29], .17, wood);
     g.add(rbox(.78,.2,.76,.06,m,0,.17,0));
@@ -1391,6 +1428,7 @@ document.querySelectorAll('#views button').forEach(b => b.onclick = () => frame(
 function resize(){ const w=view.clientWidth, h=view.clientHeight; renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix(); }
 new ResizeObserver(resize).observe(view);
 syncInputs(); rebuildAll(); frame('persp'); resize(); renderThumbs();
+loadModels(); // מודלים אמיתיים ברקע – הסצנה מתעדכנת כשכל מודל מוכן
 renderer.setAnimationLoop(() => { if (hdBusy) return; controls.update(); renderer.render(scene, camera); });
 window.__booth = { get state(){ return state; }, renderHD, exportGLB, setGraphic, graphicTarget, select(id){ selectedId = id; refreshSelection(); }, collides, conflictIds, rotateSel, addLight, deleteSel, duplicateSel, selectLight(id){ selectedLightId = id; selectedId = null; refreshSelection(); },
   // נקודה בעולם (מטרים) → קואורדינטות מסך, לבדיקות גרירה
