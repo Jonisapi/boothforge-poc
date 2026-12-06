@@ -490,7 +490,16 @@ function graphicTarget(key){
 
 // Adobe Express Embed SDK v4 — נטען רק כשצריך
 let ccPromise = null;
-const adobeCfg = () => { try { return JSON.parse(localStorage.getItem('bf_adobe') || '{}'); } catch { return {}; } };
+// ===== הגדרות Adobe מובנות לכל המשתמשים =====
+// הדבק כאן את ה-Client ID ואת שם האפליקציה מ-Adobe Developer Console.
+// ה-Client ID אינו סוד (גלוי בדפדפן) ועובד רק בדומיינים המאושרים. לעולם אל תשים כאן Client Secret.
+const ADOBE_DEFAULTS = {
+  clientId: '136431d0d35e40fdae75111cc8619981',   // <-- paste Client ID here, between the quotes
+  appName:  'project 1',   // <-- paste app name here (e.g. project 1)
+};
+// ערך שהמשתמש הקליד בדפדפן גובר על ברירת המחדל; שדה ריק חוזר לברירת המחדל
+const adobeCfg = () => { let s = {}; try { s = JSON.parse(localStorage.getItem('bf_adobe') || '{}'); } catch {}
+  return { clientId: s.clientId || ADOBE_DEFAULTS.clientId, appName: s.appName || ADOBE_DEFAULTS.appName }; };
 // הודעות סטטוס על המסך (alert לא מוצג בכל דפדפן מוטמע)
 function adobeStatus(msg, kind=''){
   const el = document.getElementById('adobeStatus');
