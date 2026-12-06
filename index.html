@@ -71,7 +71,7 @@
 <div id="app">
   <aside id="panel">
     <h1>BoothForge <span style="color:var(--muted);font-weight:400">POC</span></h1>
-    <div class="sub">3D exhibition booth configurator · <b>v1.12</b></div>
+    <div class="sub">3D exhibition booth configurator · <b>v1.13</b></div>
 
     <h2>1 · Stand</h2>
     <label>Width (m)<select id="w"></select></label>
@@ -89,6 +89,7 @@
 
     <h2>2 · Branding &amp; look</h2>
     <label>Header text<input id="headerText" type="text" maxlength="28" /></label>
+    <label title="Turn off to let the back-wall banner fill the whole wall">Header band on back wall<input id="band" type="checkbox" /></label>
     <label>Logo <input id="logo" type="file" accept="image/*" style="width:150px;font-size:11px" /> <button id="logoDel" type="button" title="Remove logo" aria-label="Remove logo" style="padding:2px 8px;font-size:12px;white-space:nowrap" hidden>✕</button></label>
     <label>Wall color<input id="wallColor" type="color" /></label>
     <label>Brand color<input id="accent" type="color" /></label>
@@ -334,9 +335,9 @@ function cyl(rt,rb,h,m,x=0,y=0,z=0,seg=24){
 }
 function clearGroup(g){ while(g.children.length){ const c=g.children.pop(); c.traverse(o=>{ o.geometry?.dispose(); }); } }
 
-// פס הכותרת (Fascia): מוצג כשיש טקסט כותרת או לוגו; בלי שניהם – הגרפיקה יכולה למלא את כל הקיר
+// פס הכותרת (Fascia) בקיר האחורי: מוצג כשהמתג דלוק ויש טקסט או לוגו; כבוי – הבאנר ממלא את כל הקיר
 const BAND_FRAC = 0.2;
-const bandFrac = () => (state.headerText.trim() || logoImg) ? BAND_FRAC : 0;
+const bandFrac = () => state.band !== false && (state.headerText.trim() || logoImg) ? BAND_FRAC : 0;
 // טקסטורת הפס: לוגו + טקסט, ממורכזים יחד על צבע המותג
 function bandTexture(pxW, pxH){
   const cv = document.createElement('canvas'); cv.width = pxW; cv.height = pxH;
@@ -1283,7 +1284,7 @@ let thumbTimer; const scheduleThumbs = () => { clearTimeout(thumbTimer); thumbTi
 function syncInputs(){
   $('w').value=state.w; $('d').value=state.d; $('h').value=state.h; $('type').value=state.type;
   $('headerText').value=state.headerText; $('wallColor').value=state.wallColor; $('accent').value=state.accent;
-  $('floor').value=state.floor; $('dims').checked = state.dims !== false;
+  $('floor').value=state.floor; $('dims').checked = state.dims !== false; $('band').checked = state.band !== false;
   $('lightStyle').value = state.lightStyle; $('lightQty').value = String(state.lightQty); $('lightSides').checked = !!state.lightSides; $('lightColor').value = state.lightColor;
 }
 const bind = (id, key, parse=v=>v) => $(id).addEventListener('input', e => {
@@ -1291,7 +1292,7 @@ const bind = (id, key, parse=v=>v) => $(id).addEventListener('input', e => {
   if (key==='w'||key==='d') frame('persp');
 });
 bind('w','w',Number); bind('d','d',Number); bind('h','h',Number); bind('type','type');
-bind('headerText','headerText'); bind('wallColor','wallColor'); bind('accent','accent'); bind('floor','floor'); bind('dims','dims');
+bind('headerText','headerText'); bind('wallColor','wallColor'); bind('accent','accent'); bind('floor','floor'); bind('dims','dims'); bind('band','band');
 for (let i = 1; i <= 12; i++) $('lightQty').add(new Option(i, i));
 // התמונות בקטלוג משתמשות בצבע המותג ובצבע הקיר – מרעננים כשהם משתנים
 ['accent','wallColor','headerText','h'].forEach(id => $(id).addEventListener('input', scheduleThumbs));
@@ -1613,7 +1614,7 @@ function aiPrompt(opts = {}){
   lines.push(`* Booth size ${s.w} × ${s.d} m, wall height ${s.h} m: ${wallDesc}. Exact proportions.`);
   if (walls.length) lines.push(`* ${colorName(s.wallColor)} walls${gfx.length ? `, with the printed graphics exactly as shown on: ${gfx.join(', ')}` : ' (plain, no graphics)'}. Do not add, change or invent any graphics, patterns or text.`);
   const hdr = [s.headerText.trim() && `the text "${s.headerText.trim()}" exactly as written`, s.logo && 'the logo exactly as shown'].filter(Boolean).join(', plus ');
-  if (walls.includes('back') && hdr) lines.push(`* ${colorName(s.accent)} header band across the top of the back wall with ${hdr} – only on the back wall as shown, do not extend it to other walls. No other text anywhere except the items listed here.`);
+  if (walls.includes('back') && hdr && s.band !== false) lines.push(`* ${colorName(s.accent)} header band across the top of the back wall with ${hdr} – only on the back wall as shown, do not extend it to other walls. No other text anywhere except the items listed here.`);
   else if (walls.length) lines.push('* No header band and no extra text anywhere except the items listed here.');
   if (s.type === 'island' || s.type === 'peninsula') lines.push(`* Suspended ${colorName(s.accent)} hanging sign above the booth${hdr ? ' with ' + hdr : ''}, hung from the hall ceiling on thin cables.`);
   if (s.lightStyle !== 'none' && nLights) lines.push(`* All ${nLights} ${LIGHT_TEXT[s.lightStyle] || 'light fixtures'}, with their exact positions and angles.`);
