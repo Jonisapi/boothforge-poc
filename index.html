@@ -624,7 +624,7 @@ function stopOpenTimer(){ clearInterval(openTimer); openTimer = null; }
 function startOpenTimer(){
   stopOpenTimer(); const t0 = Date.now();
   const tick = () => { const s = Math.round((Date.now() - t0) / 1000);
-    const hint = s < 20 ? '' : s < 60 ? ' – first open per session is slow (Adobe loads its editor)' :
+    const hint = s < 45 ? ' – Adobe usually takes 10–30 s to open (faster after the first time). In a hurry? Close it and use ⬆ Upload' :
       ' – still loading on Adobe\'s side. If it doesn\'t open: close the Adobe window, press Ctrl+Shift+R and try again';
     adobeStatus(`3/3 Opening Adobe editor… ${s}s${hint}`); };
   tick(); openTimer = setInterval(tick, 1000);
