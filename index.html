@@ -71,7 +71,7 @@
 <div id="app">
   <aside id="panel">
     <h1>BoothForge <span style="color:var(--muted);font-weight:400">POC</span></h1>
-    <div class="sub">3D exhibition booth configurator · <b>v1.16</b></div>
+    <div class="sub">3D exhibition booth configurator · <b>v1.17</b></div>
 
     <h2>1 · Stand</h2>
     <label>Width (m)<select id="w"></select></label>
@@ -581,7 +581,9 @@ function renderGraphicsUI(){
   el.innerHTML = (walls.length ? '' : '<div class="sub">Island stands have no walls – use banners, or the hanging sign.</div>') + [...walls, 'floor'].map(id => {
     const [ww, hh] = wallSize(id);
     // תמיד גלוי – אפשר לבחור הדפסה / דוגמה חוזרת עוד לפני ההעלאה
-    const fit = `<label style="margin-top:4px">Image use<select data-fit="${id}">${FIT_OPTS.map(([v,l]) => `<option value="${v}"${gfxFit(id)===v?' selected':''}>${l}</option>`).join('')}</select></label>`;
+    // גודל אריח שנמדד ביישור (לא ברשימה) מתווסף כאפשרות
+    const opts = FIT_OPTS.some(([v]) => v === gfxFit(id)) ? FIT_OPTS : [...FIT_OPTS, [gfxFit(id), `Pattern ${gfxFit(id)} m`]];
+    const fit = `<label style="margin-top:4px">Image use<select data-fit="${id}">${opts.map(([v,l]) => `<option value="${v}"${gfxFit(id)===v?' selected':''}>${l}</option>`).join('')}</select></label>`;
     return `<div class="gfx"><b>${WALL_LABEL[id]}</b> <span class="meta">${ww*1000} × ${hh*1000} mm</span>
       <div class="meta">${graphicImgs[id] ? printCheck(id) : empty(id)}</div>${fit}
       <div class="row"><button data-gfx="express" data-wall="${id}">✦ Adobe Express</button><button data-gfx="upload" data-wall="${id}">⬆ Upload</button>${graphicImgs[id] ? `<button data-gfx="clear" data-wall="${id}">✕</button>` : ''}</div></div>`;
@@ -1365,7 +1367,10 @@ $('itemOpts').addEventListener('click', onGfxClick);
 $('gfxFile').addEventListener('change', e => {
   const f = e.target.files[0]; if (!f || !gfxTarget) return;
   const key = gfxTarget;
-  const r = new FileReader(); r.onload = () => graphicTarget(key)?.apply(r.result); r.readAsDataURL(f);
+  // קירות ורצפה: קודם חלון היישור (אפשר לדלג עם "Use photo as is")
+  const r = new FileReader();
+  r.onload = () => WALL_LABEL[key] ? straightenDialog(r.result, key, src => graphicTarget(key)?.apply(src)) : graphicTarget(key)?.apply(r.result);
+  r.readAsDataURL(f);
 });
 // גימור לפריט: עיגולי צבע + בוחר צבע חופשי
 $('itemOpts').addEventListener('click', e => {
@@ -1703,6 +1708,96 @@ function showAiPrompt(){
   };
 }
 $('aiPrompt').onclick = showAiPrompt;
+
+// ---------- יישור תמונה (Straighten photo): 4 פינות → תמונה שטוחה מלמעלה ----------
+// הומוגרפיה מריבוע היחידה (u,v) למרובע במקור; סדר הפינות: שמאל-עליון, ימין-עליון, ימין-תחתון, שמאל-תחתון
+function quadMap(q){
+  const [[x0,y0],[x1,y1],[x2,y2],[x3,y3]] = q;
+  const dx1=x1-x2, dx2=x3-x2, dx3=x0-x1+x2-x3, dy1=y1-y2, dy2=y3-y2, dy3=y0-y1+y2-y3;
+  let g=0, h=0;
+  if (Math.abs(dx3) > 1e-9 || Math.abs(dy3) > 1e-9){ const det = dx1*dy2 - dx2*dy1; g = (dx3*dy2 - dx2*dy3)/det; h = (dx1*dy3 - dx3*dy1)/det; }
+  const a=x1-x0+g*x1, b=x3-x0+h*x3, d=y1-y0+g*y1, e=y3-y0+h*y3;
+  return (u, v) => { const z = g*u + h*v + 1; return [(a*u + b*v + x0)/z, (d*u + e*v + y0)/z]; };
+}
+// מייצר תמונה שטוחה בגודל outW×outH מתוך המרובע, עם דגימה בילינארית
+function rectify(img, q, outW, outH){
+  const sc = document.createElement('canvas'); sc.width = img.width; sc.height = img.height;
+  const sg = sc.getContext('2d'); sg.drawImage(img, 0, 0);
+  const src = sg.getImageData(0, 0, img.width, img.height).data, sw = img.width, sh = img.height;
+  const oc = document.createElement('canvas'); oc.width = outW; oc.height = outH;
+  const og = oc.getContext('2d'), out = og.createImageData(outW, outH), o = out.data, map = quadMap(q);
+  for (let j = 0; j < outH; j++) for (let i = 0; i < outW; i++){
+    let [x, y] = map((i + .5)/outW, (j + .5)/outH);
+    x = Math.min(sw - 1.001, Math.max(0, x - .5)); y = Math.min(sh - 1.001, Math.max(0, y - .5));
+    const xi = x|0, yi = y|0, fx = x - xi, fy = y - yi, p = (yi*sw + xi)*4, k = (j*outW + i)*4;
+    for (let c = 0; c < 3; c++){
+      const top = src[p+c]*(1-fx) + src[p+4+c]*fx, bot = src[p+sw*4+c]*(1-fx) + src[p+sw*4+4+c]*fx;
+      o[k+c] = top*(1-fy) + bot*fy;
+    }
+    o[k+3] = 255;
+  }
+  og.putImageData(out, 0, 0); return oc.toDataURL('image/jpeg', .92);
+}
+// חלון היישור: גוררים 4 פינות על אזור החומר / הגרפיקה בתמונה
+function straightenDialog(dataUrl, targetKey, onDone){
+  const img = new Image();
+  img.onload = () => {
+    const o = overlayEl();
+    const inp = 'width:64px;background:#11141a;color:#dde;border:1px solid #333a48;border-radius:6px;padding:4px 6px;font:13px system-ui';
+    o.innerHTML = '<div style="font-size:18px;font-weight:600">📐 Straighten photo</div>'+
+      '<div style="color:#ccd;max-width:680px;line-height:1.5;text-align:center">Drag the 4 corner dots onto the corners of the area you want (e.g. one decking colour, inside the frame). Everything outside is dropped and the area is flattened to a top-down view.</div>'+
+      '<canvas id="stCv" style="max-width:min(900px,92vw);max-height:58vh;cursor:crosshair;touch-action:none;border-radius:6px"></canvas>'+
+      `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center;color:#ccd;font-size:13px">Real size of the selected area (optional):
+        <input id="stW" type="number" min="0.05" step="0.05" placeholder="width" style="${inp}"> × <input id="stH" type="number" min="0.05" step="0.05" placeholder="height" style="${inp}"> m</div>`+
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center"><button id="stOk" class="primary">✓ Straighten &amp; use</button><button id="stAsIs">Use photo as is</button><button id="stCancel">Cancel</button></div>';
+    const cv = o.querySelector('#stCv'), g = cv.getContext('2d');
+    // תצוגה מוקטנת לביצועים; הפינות נשמרות בקואורדינטות התמונה המקורית
+    const ds = Math.min(1, 1400 / Math.max(img.width, img.height));
+    cv.width = Math.round(img.width*ds); cv.height = Math.round(img.height*ds);
+    const ix = img.width*.12, iy = img.height*.12;
+    const pts = [[ix,iy],[img.width-ix,iy],[img.width-ix,img.height-iy],[ix,img.height-iy]];
+    const draw = () => {
+      g.drawImage(img, 0, 0, cv.width, cv.height);
+      g.fillStyle = 'rgba(0,0,0,.45)'; g.beginPath(); g.rect(0,0,cv.width,cv.height);
+      g.moveTo(pts[0][0]*ds, pts[0][1]*ds); [3,2,1].forEach(k => g.lineTo(pts[k][0]*ds, pts[k][1]*ds)); g.closePath(); g.fill('evenodd');
+      g.strokeStyle = '#4f8bff'; g.lineWidth = 2; g.beginPath(); pts.forEach(([x,y],k) => k ? g.lineTo(x*ds,y*ds) : g.moveTo(x*ds,y*ds)); g.closePath(); g.stroke();
+      const r = Math.max(7, cv.width/110);
+      pts.forEach(([x,y]) => { g.fillStyle = '#fff'; g.beginPath(); g.arc(x*ds, y*ds, r, 0, 7); g.fill(); g.strokeStyle = '#1f5eff'; g.lineWidth = 3; g.stroke(); });
+    };
+    draw();
+    // גרירת הפינה הקרובה לסמן
+    let drag = -1;
+    const toImg = e => { const b = cv.getBoundingClientRect(); return [(e.clientX - b.left) * (cv.width/b.width) / ds, (e.clientY - b.top) * (cv.height/b.height) / ds]; };
+    cv.addEventListener('pointerdown', e => {
+      e.preventDefault(); // בלי סימון טקסט בזמן גרירה
+      const [x, y] = toImg(e); let best = Infinity;
+      pts.forEach(([px,py], k) => { const dd = Math.hypot(px-x, py-y); if (dd < best){ best = dd; drag = k; } });
+      cv.setPointerCapture(e.pointerId); pts[drag] = [Math.min(img.width, Math.max(0, x)), Math.min(img.height, Math.max(0, y))]; draw();
+    });
+    cv.addEventListener('pointermove', e => { if (drag < 0) return; const [x, y] = toImg(e); pts[drag] = [Math.min(img.width, Math.max(0, x)), Math.min(img.height, Math.max(0, y))]; draw(); });
+    cv.addEventListener('pointerup', () => { drag = -1; });
+    o.querySelector('#stCancel').onclick = () => o.remove();
+    o.querySelector('#stAsIs').onclick = () => { o.remove(); onDone(dataUrl); };
+    o.querySelector('#stOk').onclick = () => {
+      const L = (a, b) => Math.hypot(pts[a][0]-pts[b][0], pts[a][1]-pts[b][1]);
+      let ow = Math.max(L(0,1), L(3,2)), oh = Math.max(L(0,3), L(1,2));
+      // מידות אמיתיות, אם הוזנו, קובעות את היחס (הפרספקטיבה מקצרת את העומק)
+      const rw = parseFloat(o.querySelector('#stW').value), rh = parseFloat(o.querySelector('#stH').value);
+      if (rw > 0 && rh > 0) oh = ow * rh / rw;
+      const k = Math.min(2048 / Math.max(ow, oh), 4);
+      ow = Math.max(16, Math.round(ow*k)); oh = Math.max(16, Math.round(oh*k));
+      const btn = o.querySelector('#stOk'); btn.textContent = 'Working…'; btn.disabled = true;
+      setTimeout(() => {
+        const out = rectify(img, pts, ow, oh); o.remove();
+        // מידה אמיתית במצב דוגמה חוזרת → גודל האריח מתעדכן לרוחב שנמדד
+        if (rw > 0 && targetKey && gfxFit(targetKey) !== 'print') (state.gfxFit ||= {})[targetKey] = String(rw);
+        onDone(out);
+      }, 30);
+    };
+  };
+  img.onerror = () => alert('Could not read that image.');
+  img.src = dataUrl;
+}
 
 // ---------- ייצוא מודל תלת-ממדי (GLB) ----------
 async function exportGLB(){
