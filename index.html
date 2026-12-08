@@ -71,7 +71,7 @@
 <div id="app">
   <aside id="panel">
     <h1>BoothForge <span style="color:var(--muted);font-weight:400">POC</span></h1>
-    <div class="sub">3D exhibition booth configurator · <b>v1.15</b></div>
+    <div class="sub">3D exhibition booth configurator · <b>v1.16</b></div>
 
     <h2>1 · Stand</h2>
     <label>Width (m)<select id="w"></select></label>
@@ -533,7 +533,7 @@ const graphicImgs = {};
 // שטח הגרפיקה בקיר האחורי = מתחת לפס הכותרת; רצפה = רוחב × עומק
 const wallSize = id => id==='floor' ? [state.w, state.d] : id==='back' ? [state.w, +(state.h * (1 - bandFrac())).toFixed(2)] : [state.d, state.h];
 // אופן הצגת התמונה: 'print' = הדפסה על כל המשטח; מספר = דוגמה חוזרת, רוחב אריח במטרים
-const FIT_OPTS = [['print','Whole surface (print)'],['0.3','Pattern – 0.3 m tiles'],['0.6','Pattern – 0.6 m tiles'],['1','Pattern – 1 m tiles'],['2','Pattern – 2 m tiles']];
+const FIT_OPTS = [['print','Full print'],['0.3','Pattern 0.3 m'],['0.6','Pattern 0.6 m'],['1','Pattern 1 m'],['2','Pattern 2 m']];
 const gfxFit = id => (state.gfxFit ||= {})[id] || (id === 'floor' ? '0.6' : 'print');
 // טקסטורה למשטח לפי אופן ההצגה
 function surfTexture(id, sw, sh){
@@ -580,7 +580,8 @@ function renderGraphicsUI(){
   const empty = id => id==='floor' ? 'Flooring from section 2' : id==='back' && bandFrac() ? 'Header band (text + logo) on top' : 'Plain wall';
   el.innerHTML = (walls.length ? '' : '<div class="sub">Island stands have no walls – use banners, or the hanging sign.</div>') + [...walls, 'floor'].map(id => {
     const [ww, hh] = wallSize(id);
-    const fit = graphicImgs[id] ? `<select data-fit="${id}" style="margin-top:4px">${FIT_OPTS.map(([v,l]) => `<option value="${v}"${gfxFit(id)===v?' selected':''}>${l}</option>`).join('')}</select>` : '';
+    // תמיד גלוי – אפשר לבחור הדפסה / דוגמה חוזרת עוד לפני ההעלאה
+    const fit = `<label style="margin-top:4px">Image use<select data-fit="${id}">${FIT_OPTS.map(([v,l]) => `<option value="${v}"${gfxFit(id)===v?' selected':''}>${l}</option>`).join('')}</select></label>`;
     return `<div class="gfx"><b>${WALL_LABEL[id]}</b> <span class="meta">${ww*1000} × ${hh*1000} mm</span>
       <div class="meta">${graphicImgs[id] ? printCheck(id) : empty(id)}</div>${fit}
       <div class="row"><button data-gfx="express" data-wall="${id}">✦ Adobe Express</button><button data-gfx="upload" data-wall="${id}">⬆ Upload</button>${graphicImgs[id] ? `<button data-gfx="clear" data-wall="${id}">✕</button>` : ''}</div></div>`;
