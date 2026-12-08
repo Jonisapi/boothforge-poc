@@ -71,7 +71,7 @@
 <div id="app">
   <aside id="panel">
     <h1>BoothForge <span style="color:var(--muted);font-weight:400">POC</span></h1>
-    <div class="sub">3D exhibition booth configurator · <b>v1.14</b></div>
+    <div class="sub">3D exhibition booth configurator · <b>v1.15</b></div>
 
     <h2>1 · Stand</h2>
     <label>Width (m)<select id="w"></select></label>
@@ -84,6 +84,8 @@
         <option value="island">Island – 4 open sides</option>
       </select>
     </label>
+    <label id="lblLeft">Left side wall<input id="wallLeft" type="checkbox" /></label>
+    <label id="lblRight">Right side wall<input id="wallRight" type="checkbox" /></label>
     <label>Wall height<select id="h"><option>2.5</option><option selected>3</option><option>4</option></select></label>
     <label>Show dimensions<input id="dims" type="checkbox" checked /></label>
 
@@ -239,7 +241,7 @@ const CATALOG = {
 };
 
 const DEFAULT = { w:6, d:3, h:3, type:'corner', wallColor:'#f2f2f0', accent:'#1f5eff', floor:'concrete',
-  headerText:'YOUR BRAND', dims:true, logo:null, graphics:{}, gfxFit:{}, extras:[],
+  headerText:'YOUR BRAND', dims:true, logo:null, graphics:{}, gfxFit:{}, wallsOff:[], extras:[],
   lightStyle:'arm', lightQty:'auto', lightSides:false, lightColor:'#1a1a1a', lights:null,
   items:[ {id:1,kind:'counter',x:1.5,z:0.9,rot:0}, {id:2,kind:'tv',x:-1.6,z:-1.15,rot:0}, {id:3,kind:'plant',x:2.6,z:-1.1,rot:0} ] };
 
@@ -356,8 +358,18 @@ function bandTexture(pxW, pxH){
 }
 
 // Which walls each stand type gets (back = -z, left = -x, right = +x)
+// קירות לפי סוג הביתן; קיר צד שהמשתמש הסיר (state.wallsOff) לא נבנה
+const typeWalls = type => ({ inline:['back','left','right'], corner:['back','left'], peninsula:['back'], island:[] }[type] || []);
 function wallsFor(type){
-  return { inline:['back','left','right'], corner:['back','left'], peninsula:['back'], island:[] }[type];
+  return typeWalls(type).filter(id => !(state.wallsOff || []).includes(id));
+}
+// מציג רק את תיבות קירות הצד שקיימות בסוג הביתן הנוכחי
+function syncWallToggles(){
+  const tw = typeWalls(state.type), off = state.wallsOff || [];
+  for (const [id, side] of [['wallLeft','left'],['wallRight','right']]){
+    $(id === 'wallLeft' ? 'lblLeft' : 'lblRight').style.display = tw.includes(side) ? '' : 'none';
+    $(id).checked = !off.includes(side);
+  }
 }
 
 // ---------- Build booth ----------
@@ -952,7 +964,7 @@ function buildItems(){
   refreshSelection(); renderQuote(); updateHud();
 }
 
-function rebuildAll(){ buildBooth(); buildItems(); renderGraphicsUI(); }
+function rebuildAll(){ syncWallToggles(); buildBooth(); buildItems(); renderGraphicsUI(); }
 
 // ---------- Selection & dragging ----------
 const ray = new THREE.Raycaster(); const ndc = new THREE.Vector2();
@@ -1310,6 +1322,11 @@ const bind = (id, key, parse=v=>v) => $(id).addEventListener('input', e => {
 });
 bind('w','w',Number); bind('d','d',Number); bind('h','h',Number); bind('type','type');
 bind('headerText','headerText'); bind('wallColor','wallColor'); bind('accent','accent'); bind('floor','floor'); bind('dims','dims'); bind('band','band');
+// הסרת קיר צד / החזרתו
+for (const [id, side] of [['wallLeft','left'],['wallRight','right']]) $(id).addEventListener('change', e => {
+  const off = new Set(state.wallsOff || []); e.target.checked ? off.delete(side) : off.add(side);
+  state.wallsOff = [...off]; rebuildAll();
+});
 for (let i = 1; i <= 12; i++) $('lightQty').add(new Option(i, i));
 // התמונות בקטלוג משתמשות בצבע המותג ובצבע הקיר – מרעננים כשהם משתנים
 ['accent','wallColor','headerText','h'].forEach(id => $(id).addEventListener('input', scheduleThumbs));
@@ -1624,8 +1641,12 @@ const AI_PEOPLE = {
 function aiPrompt(opts = {}){
   const cam = AI_CAMERA[opts.camera] || AI_CAMERA.eye, ppl = AI_PEOPLE[opts.people] || AI_PEOPLE.blur;
   const s = state, walls = wallsFor(s.type);
-  const wallDesc = { inline:'U-shaped stand with back and both side walls (one open side)', corner:'L-shaped corner stand with a back wall and a left side wall (two open sides)',
-    peninsula:'peninsula stand with only a back wall (three open sides)', island:'island stand with no walls (open on all four sides)' }[s.type];
+  // תיאור לפי הקירות שקיימים בפועל (אחרי הסרת קירות צד)
+  const WN = { back:'a back wall', left:'a left side wall', right:'a right side wall' };
+  const open = 4 - walls.length;
+  const wallDesc = walls.length
+    ? `${{ inline:'inline', corner:'corner', peninsula:'peninsula', island:'island' }[s.type]} stand with ${walls.length === 1 ? 'only ' : ''}${walls.map(k => WN[k]).join(' and ')} (${open} open side${open > 1 ? 's' : ''}) – no other walls`
+    : 'stand with no walls (open on all four sides)';
   let nLights=0; boothGroup.traverse(o=>{ if (o.isSpotLight || o.isPointLight) nLights++; });
   const gfx = Object.keys(s.graphics||{}).filter(k => walls.includes(k)).map(k => `${WALL_LABEL[k]}${gfxFit(k)==='print' ? '' : ' (repeating pattern)'}`);
   const lines = [];
