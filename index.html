@@ -71,7 +71,7 @@
 <div id="app">
   <aside id="panel">
     <h1>BoothForge <span style="color:var(--muted);font-weight:400">POC</span></h1>
-    <div class="sub">3D exhibition booth configurator · <b>v1.13</b></div>
+    <div class="sub">3D exhibition booth configurator · <b>v1.14</b></div>
 
     <h2>1 · Stand</h2>
     <label>Width (m)<select id="w"></select></label>
@@ -239,7 +239,7 @@ const CATALOG = {
 };
 
 const DEFAULT = { w:6, d:3, h:3, type:'corner', wallColor:'#f2f2f0', accent:'#1f5eff', floor:'concrete',
-  headerText:'YOUR BRAND', dims:true, logo:null, graphics:{}, extras:[],
+  headerText:'YOUR BRAND', dims:true, logo:null, graphics:{}, gfxFit:{}, extras:[],
   lightStyle:'arm', lightQty:'auto', lightSides:false, lightColor:'#1a1a1a', lights:null,
   items:[ {id:1,kind:'counter',x:1.5,z:0.9,rot:0}, {id:2,kind:'tv',x:-1.6,z:-1.15,rot:0}, {id:3,kind:'plant',x:2.6,z:-1.1,rot:0} ] };
 
@@ -368,8 +368,10 @@ function buildBooth(){
   const fl = FLOORS[state.floor];
   const floorH = state.floor.startsWith('carpet') ? 0.015 : 0.06;
   // רצפה עם טקסטורה: שטיח – סיבים דקים; עץ – פרקט; לבן מבריק – חלק
-  const floorMap = state.floor.startsWith('carpet') ? tiled(texCarpet(), w*1.5, d*1.5) : state.floor === 'wood' ? tiled(texWood(), w/1.2, d/1.2) : state.floor === 'concrete' ? tiled(texConcrete(), w/2.5, d/2.5) : null;
-  boothGroup.add(box(w, floorH, d, new THREE.MeshStandardMaterial({ color:fl.c, roughness:fl.r, map:floorMap }), 0, 0, 0));
+  // תמונה מותאמת לרצפה (הדפסה או דוגמה חוזרת) גוברת על הטקסטורה המובנית
+  const floorImg = !!graphicImgs.floor;
+  const floorMap = floorImg ? surfTexture('floor', w, d) : state.floor.startsWith('carpet') ? tiled(texCarpet(), w*1.5, d*1.5) : state.floor === 'wood' ? tiled(texWood(), w/1.2, d/1.2) : state.floor === 'concrete' ? tiled(texConcrete(), w/2.5, d/2.5) : null;
+  boothGroup.add(box(w, floorH, d, new THREE.MeshStandardMaterial({ color: floorImg ? '#ffffff' : fl.c, roughness: floorImg ? .7 : fl.r, map:floorMap }), 0, 0, 0));
 
   const wallMat = mat(state.wallColor, { roughness:.85 });
   const walls = wallsFor(state.type);
@@ -383,14 +385,14 @@ function buildBooth(){
     }
     if (graphicImgs.back){
       const gh = h - bandH;
-      const gfx = new THREE.Mesh(new THREE.PlaneGeometry(w, gh), new THREE.MeshStandardMaterial({ map:imgTexture(graphicImgs.back, w/gh), roughness:.8 }));
+      const gfx = new THREE.Mesh(new THREE.PlaneGeometry(w, gh), new THREE.MeshStandardMaterial({ map:surfTexture('back', w, gh), roughness:.8 }));
       gfx.position.set(0, gh/2, z); gfx.receiveShadow = true; boothGroup.add(gfx);
     }
   }
   if (walls.includes('left'))  boothGroup.add(box(T, h, d, wallMat, -w/2 + T/2, 0, 0));
   if (walls.includes('right')) boothGroup.add(box(T, h, d, wallMat,  w/2 - T/2, 0, 0));
   for (const side of ['left','right']) if (walls.includes(side) && graphicImgs[side]){
-    const p = new THREE.Mesh(new THREE.PlaneGeometry(d, h), new THREE.MeshStandardMaterial({ map: imgTexture(graphicImgs[side], d/h), roughness:.8 }));
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(d, h), new THREE.MeshStandardMaterial({ map: surfTexture(side, d, h), roughness:.8 }));
     p.position.set(side==='left' ? -w/2 + T + 0.002 : w/2 - T - 0.002, h/2, 0);
     p.rotation.y = side==='left' ? Math.PI/2 : -Math.PI/2; p.receiveShadow = true; boothGroup.add(p);
   }
@@ -514,10 +516,21 @@ function buildLights(){
 }
 
 // ---------- Wall graphics (upload or Adobe Express) ----------
-const WALL_LABEL = { back:'Back wall', left:'Left wall', right:'Right wall' };
+const WALL_LABEL = { back:'Back wall', left:'Left wall', right:'Right wall', floor:'Floor' };
 const graphicImgs = {};
-// שטח הגרפיקה בקיר האחורי = מתחת לפס הכותרת
-const wallSize = id => id==='back' ? [state.w, +(state.h * (1 - bandFrac())).toFixed(2)] : [state.d, state.h];
+// שטח הגרפיקה בקיר האחורי = מתחת לפס הכותרת; רצפה = רוחב × עומק
+const wallSize = id => id==='floor' ? [state.w, state.d] : id==='back' ? [state.w, +(state.h * (1 - bandFrac())).toFixed(2)] : [state.d, state.h];
+// אופן הצגת התמונה: 'print' = הדפסה על כל המשטח; מספר = דוגמה חוזרת, רוחב אריח במטרים
+const FIT_OPTS = [['print','Whole surface (print)'],['0.3','Pattern – 0.3 m tiles'],['0.6','Pattern – 0.6 m tiles'],['1','Pattern – 1 m tiles'],['2','Pattern – 2 m tiles']];
+const gfxFit = id => (state.gfxFit ||= {})[id] || (id === 'floor' ? '0.6' : 'print');
+// טקסטורה למשטח לפי אופן ההצגה
+function surfTexture(id, sw, sh){
+  const img = graphicImgs[id], fit = gfxFit(id);
+  if (fit === 'print') return imgTexture(img, sw/sh);
+  const tile = Number(fit), t = new THREE.Texture(img);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(sw / tile, sh / (tile * img.height / img.width)); t.needsUpdate = true; return t;
+}
 // cover-fit: ממלא את הקיר וחותך את העודף במרכז, בלי מתיחה
 function imgTexture(img, wallAspect){
   const t = new THREE.Texture(img); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
@@ -539,6 +552,8 @@ function setGraphic(id, src){
 function printCheck(id){
   const img = graphicImgs[id]; if (!img) return '';
   const [ww, hh] = wallSize(id);
+  if (gfxFit(id) !== 'print') // דוגמה חוזרת (חומר): בלי בדיקת dpi, רק גודל האריח
+    return `${img.width}×${img.height}px · repeats every ${gfxFit(id)} m`;
   // כמה מהתמונה נחתך כדי למלא את הקיר
   const ia = img.width/img.height, wa = ww/hh;
   const cropPct = Math.round((1 - Math.min(ia, wa) / Math.max(ia, wa)) * 100);
@@ -550,11 +565,12 @@ function printCheck(id){
 function renderGraphicsUI(){
   const walls = wallsFor(state.type);
   const el = document.getElementById('graphics');
-  if (!walls.length){ el.innerHTML = '<div class="sub">Island stands have no walls – use banners, or the hanging sign (MVP).</div>'; return; }
-  el.innerHTML = walls.map(id => {
+  const empty = id => id==='floor' ? 'Flooring from section 2' : id==='back' && bandFrac() ? 'Header band (text + logo) on top' : 'Plain wall';
+  el.innerHTML = (walls.length ? '' : '<div class="sub">Island stands have no walls – use banners, or the hanging sign.</div>') + [...walls, 'floor'].map(id => {
     const [ww, hh] = wallSize(id);
+    const fit = graphicImgs[id] ? `<select data-fit="${id}" style="margin-top:4px">${FIT_OPTS.map(([v,l]) => `<option value="${v}"${gfxFit(id)===v?' selected':''}>${l}</option>`).join('')}</select>` : '';
     return `<div class="gfx"><b>${WALL_LABEL[id]}</b> <span class="meta">${ww*1000} × ${hh*1000} mm</span>
-      <div class="meta">${graphicImgs[id] ? printCheck(id) : (id==='back' && bandFrac() ? 'Header band (text + logo) on top' : 'Plain wall')}</div>
+      <div class="meta">${graphicImgs[id] ? printCheck(id) : empty(id)}</div>${fit}
       <div class="row"><button data-gfx="express" data-wall="${id}">✦ Adobe Express</button><button data-gfx="upload" data-wall="${id}">⬆ Upload</button>${graphicImgs[id] ? `<button data-gfx="clear" data-wall="${id}">✕</button>` : ''}</div></div>`;
   }).join('');
 }
@@ -1188,6 +1204,7 @@ function quoteLines(){
   if (hangingSign) L('hanging', 'Hanging sign + rigging', 1, 'pc', 480);
   const gfxArea = Object.keys(graphicImgs).filter(id => walls.includes(id)).reduce((s,id) => { const [a,b]=wallSize(id); return s+a*b; }, 0);
   if (gfxArea) L('wallgfx', 'Custom wall graphics', r2(gfxArea), 'm²', RATES.printPerM2);
+  if (graphicImgs.floor) L('floorgfx', gfxFit('floor')==='print' ? 'Floor graphic print' : 'Custom floor finish (pattern)', r2(state.w*state.d), 'm²', RATES.printPerM2);
   const ls = LIGHT_STYLES[state.lightStyle || 'arm'];
   if (state.lightStyle !== 'none'){
     const n = visibleLights().length;
@@ -1321,6 +1338,11 @@ function onGfxClick(e){
   if (b.dataset.gfx === 'clear') graphicTarget(id)?.apply(null);
 }
 $('graphics').addEventListener('click', onGfxClick);
+// שינוי אופן ההצגה (הדפסה / דוגמה חוזרת)
+$('graphics').addEventListener('change', e => {
+  const sel = e.target.closest('select[data-fit]'); if (!sel) return;
+  (state.gfxFit ||= {})[sel.dataset.fit] = sel.value; rebuildAll();
+});
 $('itemOpts').addEventListener('click', onGfxClick);
 $('gfxFile').addEventListener('change', e => {
   const f = e.target.files[0]; if (!f || !gfxTarget) return;
@@ -1605,7 +1627,7 @@ function aiPrompt(opts = {}){
   const wallDesc = { inline:'U-shaped stand with back and both side walls (one open side)', corner:'L-shaped corner stand with a back wall and a left side wall (two open sides)',
     peninsula:'peninsula stand with only a back wall (three open sides)', island:'island stand with no walls (open on all four sides)' }[s.type];
   let nLights=0; boothGroup.traverse(o=>{ if (o.isSpotLight || o.isPointLight) nLights++; });
-  const gfx = Object.keys(s.graphics||{}).map(k => WALL_LABEL[k] || k);
+  const gfx = Object.keys(s.graphics||{}).filter(k => walls.includes(k)).map(k => `${WALL_LABEL[k]}${gfxFit(k)==='print' ? '' : ' (repeating pattern)'}`);
   const lines = [];
   lines.push('Transform the attached 3D exhibition booth rendering into an ultra-photorealistic architectural photograph, suitable for a premium client presentation.', '');
   lines.push('STRICT DESIGN PRESERVATION:', '');
@@ -1619,7 +1641,9 @@ function aiPrompt(opts = {}){
   if (s.type === 'island' || s.type === 'peninsula') lines.push(`* Suspended ${colorName(s.accent)} hanging sign above the booth${hdr ? ' with ' + hdr : ''}, hung from the hall ceiling on thin cables.`);
   if (s.lightStyle !== 'none' && nLights) lines.push(`* All ${nLights} ${LIGHT_TEXT[s.lightStyle] || 'light fixtures'}, with their exact positions and angles.`);
   for (const it of s.items) lines.push(`* ${itemText(it)} (${whereText(it)}).`);
-  lines.push(`* ${FLOOR_TEXT[s.floor] || 'flooring as shown'}.`);
+  lines.push(s.graphics?.floor
+    ? `* Floor finished with the custom ${gfxFit('floor')==='print' ? 'printed floor graphic' : 'repeating pattern'} exactly as shown – same colours, pattern and scale.`
+    : `* ${FLOOR_TEXT[s.floor] || 'flooring as shown'}.`);
   lines.push('* Exact furniture positions, sizes, orientations and spacing.', '');
   lines.push('CAMERA:', '', cam, '');
   lines.push('PHOTOREALISTIC ENHANCEMENT:', '');
